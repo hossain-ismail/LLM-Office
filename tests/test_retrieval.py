@@ -6,7 +6,7 @@ from rag.evaluation import first_hit_rank, load_questions
 from rag.indexing import build_vector_index, collection_name, open_store
 from rag.llm import client
 from rag.parsing import load_documents
-from rag.retrieval import vector_search
+from rag.retrieval import Retriever
 
 OLD = "leave_policy_v2.1_2024_SUPERSEDED.md"
 NEW = "employee_handbook_v3.md"
@@ -50,28 +50,28 @@ def test_collection_name_is_safe_and_per_model():
 # --- Vector search against a real (temporary) index ---
 
 @pytest.fixture(scope="module")
-def store(tmp_path_factory):
+def retriever(tmp_path_factory):
     store = open_store(tmp_path_factory.mktemp("qdrant"))
     build_vector_index(store, chunk_documents(load_documents(DATA_DIR)))
-    yield store
+    yield Retriever(store)
     store.close()
 
 
 @needs_ollama
-def test_search_returns_k_results_best_first(store):
-    results = vector_search(store, "How long must a password be?", k=5)
+def test_search_returns_k_results_best_first(retriever):
+    results = retriever.vector_search("How long must a password be?", k=5)
     assert len(results) == 5
     assert results[0].chunk.source == "it_security_policy.md"
     assert [r.score for r in results] == sorted((r.score for r in results), reverse=True)
 
 
 @needs_ollama
-def test_english_question_finds_bangla_document(store):
-    results = vector_search(store, "What time does the return office bus leave?", k=5)
+def test_english_question_finds_bangla_document(retriever):
+    results = retriever.vector_search("What time does the return office bus leave?", k=5)
     assert results[0].chunk.source == "office_transport_canteen_bn.md"
 
 
 @needs_ollama
-def test_error_code_question_finds_error_codes_file(store):
-    sources = [r.chunk.source for r in vector_search(store, "What does error ND-1042 mean?", k=5)]
+def test_error_code_question_finds_error_codes_file(retriever):
+    sources = [r.chunk.source for r in retriever.vector_search("What does error ND-1042 mean?", k=5)]
     assert "nodidesk_error_codes.md" in sources
