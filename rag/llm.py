@@ -12,8 +12,9 @@ client = Client(host=config.OLLAMA_HOST)
 CHAT_OPTIONS = {"temperature": 0, "num_ctx": config.NUM_CTX}
 
 
-def chat(messages: list[dict], model: str = config.LLM_MODEL) -> str:
-    return client.chat(model=model, messages=messages, options=CHAT_OPTIONS).message.content
+def chat(messages: list[dict], model: str = config.LLM_MODEL, format: dict | None = None) -> str:
+    """format: optional JSON schema; Ollama then constrains generation to JSON matching it."""
+    return client.chat(model=model, messages=messages, options=CHAT_OPTIONS, format=format).message.content
 
 
 def chat_stream(messages: list[dict], model: str = config.LLM_MODEL) -> Iterator[str]:
