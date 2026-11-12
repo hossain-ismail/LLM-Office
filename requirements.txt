@@ -1,0 +1,17 @@
+# LLM + embeddings: thin client for the local Ollama server
+ollama==0.6.3
+# Vector database, used in embedded/local mode (no server, no Docker)
+qdrant-client==1.20.0
+# Lexical (keyword) search
+rank-bm25==0.2.2
+# PDF parsing with table extraction
+pdfplumber==0.11.10
+# Cross-encoder reranker (bge-reranker-v2-m3); pulls in PyTorch
+sentence-transformers==6.3.0
+# API backend + streaming
+fastapi==0.162.5
+uvicorn==0.54.0
+# Load settings from .env
+python-dotenv==1.2.4
+# Tests
+pytest==9.2.0
