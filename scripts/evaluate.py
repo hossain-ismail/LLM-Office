@@ -5,12 +5,19 @@ answer, and the guardrail string checks. Prints a report against the brief's tar
 every row to eval/results/latest.csv for human spot-checking.
 Stop the API server first: Qdrant local mode allows one process at a time.
 
-Run from the project root:  .venv/bin/python -m scripts.evaluate
+Run from the project root:
+    .venv/bin/python -m scripts.evaluate
+    .venv/bin/python -m scripts.evaluate --model qwen3.5:4b-q4_K_M --out eval/results/qwen35.csv
+    .venv/bin/python -m scripts.evaluate --rejudge eval/results/latest.csv --judge-model qwen3.5:4b-q4_K_M
+        (grade saved answers again without regenerating them, e.g. to compare two models with one judge)
 """
+import argparse
 import csv
 import json
 import time
 from collections import defaultdict
+from functools import partial
+from pathlib import Path
 
 from rag import config, llm
 from rag.chat import ChatEngine, ChatSession
@@ -60,10 +67,21 @@ def run(engine: ChatEngine) -> list[dict]:
     return rows
 
 
-def add_verdicts(rows: list[dict]) -> None:
+def add_verdicts(rows: list[dict], judge_model: str) -> None:
     for row in rows:
-        verdict = judge(row["question"], row["expected"], row["answer"], llm.chat)
+        verdict = judge(row["question"], row["expected"], row["answer"], partial(llm.chat, model=judge_model))
         row["verdict"], row["reason"] = verdict.verdict, verdict.reason
+
+
+def load_rows(path: Path) -> list[dict]:
+    """Read answers saved by save(), restoring the list and bool fields."""
+    with path.open(encoding="utf-8") as file:
+        rows = list(csv.DictReader(file))
+    for row in rows:
+        row["sources"] = row["sources"].split("; ") if row["sources"] else []
+        row["checks"] = row["checks"].split("; ") if row["checks"] else []
+        row["hit"] = {"True": True, "False": False}.get(row["hit"])
+    return rows
 
 
 def report(rows: list[dict]) -> None:
@@ -110,27 +128,39 @@ def report(rows: list[dict]) -> None:
                   f"\n  expected: {r['expected']}\n  judge:    {r['reason']}")
 
 
-def save(rows: list[dict]) -> None:
-    RESULTS_CSV.parent.mkdir(parents=True, exist_ok=True)
+def save(rows: list[dict], path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
     fields = ["kind", "id", "type", "question", "search_query", "sources", "hit", "answer", "expected",
               "verdict", "reason", "checks", "seconds"]
-    with RESULTS_CSV.open("w", encoding="utf-8", newline="") as file:
+    with path.open("w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
         for r in rows:
             writer.writerow({**r, "sources": "; ".join(r["sources"]), "checks": "; ".join(r["checks"])})
-    print(f"\nAll rows written to {RESULTS_CSV.relative_to(config.PROJECT_ROOT)}")
+    print(f"\nAll rows written to {path.resolve().relative_to(config.PROJECT_ROOT)}")
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--model", default=config.LLM_MODEL, help="model that answers")
+    parser.add_argument("--judge-model", default=None, help="model that grades (default: --model)")
+    parser.add_argument("--rejudge", type=Path, help="grade the answers in this CSV instead of generating new ones")
+    parser.add_argument("--out", type=Path, default=RESULTS_CSV)
+    args = parser.parse_args()
+
     started = time.perf_counter()
-    engine = ChatEngine(Retriever(open_store(), reranker=Reranker()))
-    print("Answering...")
-    rows = run(engine)
-    print("Judging...")
-    add_verdicts(rows)
+    if args.rejudge:
+        rows = load_rows(args.rejudge)
+    else:
+        retriever = Retriever(open_store(), reranker=Reranker())
+        engine = ChatEngine(retriever, partial(llm.chat, model=args.model), partial(llm.chat_stream, model=args.model))
+        print(f"Answering with {args.model}...")
+        rows = run(engine)
+    judge_model = args.judge_model or args.model
+    print(f"Judging with {judge_model}...")
+    add_verdicts(rows, judge_model)
     report(rows)
-    save(rows)
+    save(rows, args.out)
     print(f"Total time: {(time.perf_counter() - started) / 60:.1f} min")
 
 

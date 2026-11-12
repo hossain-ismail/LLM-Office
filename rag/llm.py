@@ -1,4 +1,5 @@
 """Thin wrapper around the local Ollama server: chat generation and embeddings."""
+import functools
 from collections.abc import Iterator
 
 from ollama import Client
@@ -9,17 +10,28 @@ client = Client(host=config.OLLAMA_HOST)
 
 # temperature 0: always pick the most likely next token, so answers are repeatable for evaluation.
 # num_ctx: the context window; Ollama's default may be smaller than our prompt needs.
-CHAT_OPTIONS = {"temperature": 0, "num_ctx": config.NUM_CTX}
+# presence_penalty 0: some models ship with a penalty for reusing tokens (qwen3.5: 1.5). In RAG the
+# answer should repeat the documents' exact words; with the penalty qwen3.5 turned "Sunday" into "Monday".
+CHAT_OPTIONS = {"temperature": 0, "num_ctx": config.NUM_CTX, "presence_penalty": 0}
+
+
+@functools.cache
+def _think(model: str) -> bool | None:
+    """Hybrid models (e.g. qwen3.5) reason in hidden text before answering unless told not to.
+    We turn that off: answers come from the retrieved documents, and thinking adds seconds of
+    latency. Models without a thinking mode get None (parameter not sent)."""
+    return False if "thinking" in (client.show(model).capabilities or []) else None
 
 
 def chat(messages: list[dict], model: str = config.LLM_MODEL, format: dict | None = None) -> str:
     """format: optional JSON schema; Ollama then constrains generation to JSON matching it."""
-    return client.chat(model=model, messages=messages, options=CHAT_OPTIONS, format=format).message.content
+    response = client.chat(model=model, messages=messages, options=CHAT_OPTIONS, format=format, think=_think(model))
+    return response.message.content
 
 
 def chat_stream(messages: list[dict], model: str = config.LLM_MODEL) -> Iterator[str]:
     """Yield the answer piece by piece as the model generates it."""
-    for part in client.chat(model=model, messages=messages, options=CHAT_OPTIONS, stream=True):
+    for part in client.chat(model=model, messages=messages, options=CHAT_OPTIONS, stream=True, think=_think(model)):
         if part.message.content:
             yield part.message.content
 
