@@ -1,0 +1,164 @@
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from rag.api import SessionStore, create_app
+from rag.chat import MAX_TURNS, ChatEngine, ChatSession
+from rag.chunking import Chunk
+from rag.prompts import SYSTEM_PROMPT, build_answer_messages
+from rag.retrieval import SearchResult
+
+
+def result(source: str, text: str, superseded: bool = False) -> SearchResult:
+    chunk = Chunk(chunk_id=f"{source}#0", source=source, title="Title", section="Leave", text=text, superseded=superseded)
+    return SearchResult(chunk, 0.9)
+
+
+class FakeRetriever:
+    def __init__(self):
+        self.queries = []
+
+    def search(self, question, k=5, stage="rerank"):
+        self.queries.append(question)
+        return [result("handbook.md", "Annual leave is 18 days.")]
+
+
+class FakeLLM:
+    """Records every prompt; the rewrite call returns a fixed standalone question."""
+
+    def __init__(self, rewrite="Does the Growth plan have SSO?", answer=("No", " [pricing.md]")):
+        self.rewrite_calls, self.answer_calls = [], []
+        self._rewrite, self._answer = rewrite, answer
+
+    def chat(self, messages):
+        self.rewrite_calls.append(messages)
+        return self._rewrite
+
+    def stream(self, messages):
+        self.answer_calls.append(messages)
+        yield from self._answer
+
+
+@pytest.fixture
+def parts():
+    retriever, fake = FakeRetriever(), FakeLLM()
+    return retriever, fake, ChatEngine(retriever, chat_fn=fake.chat, stream_fn=fake.stream)
+
+
+# --- Memory ---
+
+def test_session_keeps_only_the_last_six_turns():
+    session = ChatSession()
+    for i in range(1, 9):
+        session.add(f"q{i}", f"a{i}")
+    assert len(session.turns) == MAX_TURNS == 6
+    history = session.history_messages()
+    assert history[0] == {"role": "user", "content": "q3"}
+    assert history[-1] == {"role": "assistant", "content": "a8"}
+
+
+# --- Prompt ---
+
+def test_answer_prompt_fences_documents_and_keeps_history_order():
+    history = [{"role": "user", "content": "earlier"}, {"role": "assistant", "content": "reply"}]
+    messages = build_answer_messages(history, "How much leave?", [result("old.md", "15 days", superseded=True)])
+
+    assert messages[0] == {"role": "system", "content": SYSTEM_PROMPT}
+    assert messages[1:3] == history
+    final = messages[-1]["content"]
+    assert '<document source="old.md">' in final and "</document>" in final
+    assert "SUPERSEDED" in final  # the label from the chunk's context line reaches the model
+    assert final.endswith("Question: How much leave?")
+
+
+def test_answer_prompt_adds_the_standalone_question_only_when_it_differs():
+    same = build_answer_messages([], "Q?", [], search_query="Q?")[-1]["content"]
+    rewritten = build_answer_messages([], "And sick leave?", [], search_query="Can sick leave be carried forward?")[-1]["content"]
+    assert "that means" not in same
+    assert rewritten.endswith("(In this conversation, that means: Can sick leave be carried forward?)")
+
+
+# --- Pipeline ---
+
+def test_first_turn_skips_rewriting(parts):
+    retriever, fake, engine = parts
+    reply = engine.ask(ChatSession(), "What does the Growth plan cost?")
+    assert "".join(reply.tokens) == "No [pricing.md]"
+    assert fake.rewrite_calls == []
+    assert retriever.queries == ["What does the Growth plan cost?"]
+
+
+def test_follow_up_is_rewritten_for_retrieval_and_turn_is_remembered(parts):
+    retriever, fake, engine = parts
+    session = ChatSession()
+    session.add("What does the Growth plan cost?", "BDT 2,500")
+
+    reply = engine.ask(session, "Does it have SSO?")
+    assert len(session.turns) == 1  # nothing is saved until the answer has been streamed
+    "".join(reply.tokens)
+
+    assert retriever.queries == ["Does the Growth plan have SSO?"]
+    assert "Question: Does it have SSO?" in fake.answer_calls[0][-1]["content"]
+    assert session.turns[-1] == ("Does it have SSO?", "No [pricing.md]")
+
+
+def test_rewrite_that_changes_language_is_discarded():
+    retriever, fake = FakeRetriever(), FakeLLM(rewrite="When does the office bus leave Mirpur?")
+    engine = ChatEngine(retriever, chat_fn=fake.chat, stream_fn=fake.stream)
+    session = ChatSession()
+    session.add("What does the Growth plan cost?", "BDT 2,500")
+
+    reply = engine.ask(session, "অফিস বাস মিরপুর থেকে কখন ছাড়ে?")
+    "".join(reply.tokens)  # tokens are lazy: the answer prompt is only sent once they are read
+
+    assert reply.search_query == "অফিস বাস মিরপুর থেকে কখন ছাড়ে?"
+    assert "that means" not in fake.answer_calls[0][-1]["content"]
+
+
+# --- API ---
+
+def read_events(response) -> list[dict]:
+    return [json.loads(line) for line in response.text.splitlines()]
+
+
+def test_api_streams_sources_then_tokens_then_done(parts):
+    _, _, engine = parts
+    with TestClient(create_app(engine)) as client:
+        response = client.post("/api/chat", json={"session_id": "s1", "message": "How much annual leave?"})
+
+    assert response.headers["content-type"].startswith("application/x-ndjson")
+    events = read_events(response)
+    assert events[0]["type"] == "sources"
+    assert events[0]["sources"][0]["source"] == "handbook.md"
+    assert [e["text"] for e in events if e["type"] == "token"] == ["No", " [pricing.md]"]
+    assert events[-1] == {"type": "done"}
+
+
+def test_api_reports_errors_as_an_event(parts):
+    retriever, _, _ = parts
+
+    def broken_stream(messages):
+        raise ConnectionError("ollama down")
+        yield
+
+    engine = ChatEngine(retriever, chat_fn=lambda m: "", stream_fn=broken_stream)
+    with TestClient(create_app(engine)) as client:
+        events = read_events(client.post("/api/chat", json={"session_id": "s1", "message": "hi"}))
+    assert events[-1]["type"] == "error"
+
+
+def test_api_rejects_empty_messages(parts):
+    _, _, engine = parts
+    with TestClient(create_app(engine)) as client:
+        assert client.post("/api/chat", json={"session_id": "s1", "message": ""}).status_code == 422
+
+
+def test_session_store_drops_least_recently_used():
+    store = SessionStore(max_sessions=2)
+    a = store.get("a")
+    store.get("b")
+    store.get("a")  # "a" is now the most recently used
+    store.get("c")  # evicts "b"
+    assert store.get("a") is a
+    assert len(store._sessions) == 2 and "b" not in store._sessions

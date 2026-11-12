@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nodi Tech Assistant</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #6b7385;
+    --user: #2f5bea; --user-text: #ffffff; --border: #e2e5eb; --error: #c62828;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151c; --panel: #1b1f29; --text: #e6e8ee; --muted: #9098aa;
+      --user: #3d66f0; --user-text: #ffffff; --border: #2a303d; --error: #ef6b6b;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Bengali", sans-serif;
+    display: flex; flex-direction: column; height: 100dvh;
+  }
+  header { padding: 14px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
+  header h1 { margin: 0; font-size: 16px; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  #messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+  .msg { max-width: min(720px, 100%); padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .user { align-self: flex-end; background: var(--user); color: var(--user-text); }
+  .bot { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); }
+  .bot.pending::after { content: "▍"; animation: blink 1s steps(1) infinite; }
+  .bot.error { color: var(--error); }
+  .sources { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+  @keyframes blink { 50% { opacity: 0; } }
+  form { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--panel); }
+  input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
+  button { padding: 10px 16px; border: 0; border-radius: 8px; background: var(--user); color: var(--user-text); font: inherit; cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: default; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Nodi Tech Assistant</h1>
+  <p>Answers come only from company documents, with sources. Reload the page to start a new conversation.</p>
+</header>
+<main id="messages" aria-live="polite"></main>
+<form id="form">
+  <input id="input" placeholder="Ask about HR, IT, expenses or NodiDesk…" autocomplete="off" required maxlength="2000">
+  <button id="send">Send</button>
+</form>
+<script>
+  const sessionId = crypto.randomUUID();
+  const messages = document.getElementById("messages");
+  const form = document.getElementById("form");
+  const input = document.getElementById("input");
+  const send = document.getElementById("send");
+
+  function addMessage(role, text) {
+    const div = document.createElement("div");
+    div.className = `msg ${role}`;
+    div.textContent = text;  // textContent, never innerHTML: model output is untrusted
+    messages.appendChild(div);
+    messages.scrollTop = messages.scrollHeight;
+    return div;
+  }
+
+  function showCitedSources(bubble, answer) {
+    const cited = [...new Set([...answer.matchAll(/\[([^\]\s]+\.(?:md|pdf))\]/g)].map(m => m[1]))];
+    if (!cited.length) return;
+    const div = document.createElement("div");
+    div.className = "sources";
+    div.textContent = "Sources: " + cited.join(", ");
+    bubble.appendChild(div);
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const question = input.value.trim();
+    if (!question) return;
+    input.value = "";
+    send.disabled = true;
+    addMessage("user", question);
+    const bubble = addMessage("bot pending", "");
+    const answerText = document.createTextNode("");
+    bubble.appendChild(answerText);
+    let answer = "";
+
+    try {
+      const response = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ session_id: sessionId, message: question }),
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+      // Read the NDJSON stream: split on newlines, keep any partial last line for the next read.
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split("\n");
+        buffer = lines.pop();
+        for (const line of lines.filter(Boolean)) {
+          const event = JSON.parse(line);
+          if (event.type === "token") {
+            answer += event.text;
+            answerText.textContent = answer;
+            messages.scrollTop = messages.scrollHeight;
+          } else if (event.type === "error") {
+            throw new Error(event.message);
+          }
+        }
+      }
+      showCitedSources(bubble, answer);
+    } catch (error) {
+      bubble.classList.add("error");
+      answerText.textContent = answer + (answer ? "\n\n" : "") + error.message;
+    } finally {
+      bubble.classList.remove("pending");
+      send.disabled = false;
+      input.focus();
+    }
+  });
+</script>
+</body>
+</html>

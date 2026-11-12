@@ -1,0 +1,108 @@
+"""HTTP API and web page.
+
+POST /api/chat streams NDJSON: one JSON object per line, so the browser can show tokens as they arrive.
+    {"type": "sources", "search_query": "...", "sources": [{"source", "section", "score"}, ...]}
+    {"type": "token", "text": "..."}            (many)
+    {"type": "done"}   or   {"type": "error", "message": "..."}
+
+Run from the project root:  .venv/bin/uvicorn rag.api:app
+Qdrant local mode allows one process at a time: stop the server before running eval scripts.
+"""
+import json
+import logging
+from collections import OrderedDict
+from collections.abc import Iterator
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, StreamingResponse
+from pydantic import BaseModel, Field
+
+from rag import config
+from rag.chat import ChatEngine, ChatSession
+
+logger = logging.getLogger(__name__)
+INDEX_HTML = config.PROJECT_ROOT / "static" / "index.html"
+MAX_SESSIONS = 100  # in-memory conversations kept; the least recently used is dropped first
+
+
+class ChatRequest(BaseModel):
+    session_id: str = Field(min_length=1, max_length=100)
+    message: str = Field(min_length=1, max_length=2000)
+
+
+class SessionStore:
+    """Conversations by session id, capped so memory cannot grow without limit."""
+
+    def __init__(self, max_sessions: int = MAX_SESSIONS):
+        self._sessions: OrderedDict[str, ChatSession] = OrderedDict()
+        self._max = max_sessions
+
+    def get(self, session_id: str) -> ChatSession:
+        session = self._sessions.pop(session_id, None) or ChatSession()
+        self._sessions[session_id] = session  # (re)insert as most recently used
+        if len(self._sessions) > self._max:
+            self._sessions.popitem(last=False)
+        return session
+
+
+def _line(event: dict) -> str:
+    return json.dumps(event, ensure_ascii=False) + "\n"
+
+
+def create_app(engine: ChatEngine | None = None) -> FastAPI:
+    """Pass an engine to skip loading models (used by tests)."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        if engine is not None:
+            app.state.engine = engine
+            yield
+            return
+        # Imported here so tests and `import rag.api` do not load PyTorch.
+        from rag.indexing import open_store
+        from rag.reranker import Reranker
+        from rag.retrieval import Retriever
+
+        store = open_store()
+        app.state.engine = ChatEngine(Retriever(store, reranker=Reranker()))
+        yield
+        store.close()
+
+    app = FastAPI(title="Nodi Tech assistant", lifespan=lifespan)
+    app.state.sessions = SessionStore()
+
+    @app.get("/", include_in_schema=False)
+    def index() -> FileResponse:
+        return FileResponse(INDEX_HTML)
+
+    # A plain (sync) def: FastAPI runs it in a worker thread, so the blocking model calls
+    # do not freeze the server.
+    @app.post("/api/chat")
+    def chat(body: ChatRequest, request: Request) -> StreamingResponse:
+        session = request.app.state.sessions.get(body.session_id)
+
+        def events() -> Iterator[str]:
+            try:
+                reply = request.app.state.engine.ask(session, body.message)
+                yield _line({
+                    "type": "sources",
+                    "search_query": reply.search_query,
+                    "sources": [
+                        {"source": r.chunk.source, "section": r.chunk.section, "score": round(r.score, 3)}
+                        for r in reply.sources
+                    ],
+                })
+                for token in reply.tokens:
+                    yield _line({"type": "token", "text": token})
+                yield _line({"type": "done"})
+            except Exception:
+                logger.exception("chat request failed")
+                yield _line({"type": "error", "message": "Something went wrong. Is Ollama running?"})
+
+        return StreamingResponse(events(), media_type="application/x-ndjson")
+
+    return app
+
+
+app = create_app()

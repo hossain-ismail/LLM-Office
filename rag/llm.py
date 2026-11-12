@@ -1,9 +1,26 @@
-"""Thin wrapper around the local Ollama server. Chat functions are added in M4."""
+"""Thin wrapper around the local Ollama server: chat generation and embeddings."""
+from collections.abc import Iterator
+
 from ollama import Client
 
 from rag import config
 
 client = Client(host=config.OLLAMA_HOST)
+
+# temperature 0: always pick the most likely next token, so answers are repeatable for evaluation.
+# num_ctx: the context window; Ollama's default may be smaller than our prompt needs.
+CHAT_OPTIONS = {"temperature": 0, "num_ctx": config.NUM_CTX}
+
+
+def chat(messages: list[dict], model: str = config.LLM_MODEL) -> str:
+    return client.chat(model=model, messages=messages, options=CHAT_OPTIONS).message.content
+
+
+def chat_stream(messages: list[dict], model: str = config.LLM_MODEL) -> Iterator[str]:
+    """Yield the answer piece by piece as the model generates it."""
+    for part in client.chat(model=model, messages=messages, options=CHAT_OPTIONS, stream=True):
+        if part.message.content:
+            yield part.message.content
 
 # Some embedding models are trained with task prefixes and lose quality without them.
 # bge-m3 uses none. Keys are model names without the ":tag" part.
