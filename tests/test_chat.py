@@ -7,6 +7,7 @@ from rag.api import SessionStore, create_app
 from rag.chat import MAX_TURNS, ChatEngine, ChatSession
 from rag.chunking import Chunk
 from rag.llm import ToolCall
+from rag.parsing import Document
 from rag.prompts import DOCUMENTS_REMINDER, SYSTEM_PROMPT, build_answer_messages
 from rag.retrieval import SearchResult
 
@@ -175,19 +176,31 @@ def test_questions_without_a_number_skip_the_routing_step(parts):
 
 # --- API ---
 
+DOCUMENTS = [
+    Document("handbook.md", "Employee Handbook", "Annual leave is 18 days.", superseded=False),
+    Document("leave_policy_old.md", "Leave Policy", "Annual leave is 15 days.", superseded=True),
+]
+
+
+def client_for(engine) -> TestClient:
+    return TestClient(create_app(engine, documents=DOCUMENTS))
+
+
 def read_events(response) -> list[dict]:
     return [json.loads(line) for line in response.text.splitlines()]
 
 
 def test_api_streams_sources_then_tokens_then_done(parts):
     _, _, engine = parts
-    with TestClient(create_app(engine)) as client:
+    with client_for(engine) as client:
         response = client.post("/api/chat", json={"session_id": "s1", "message": "How much annual leave?"})
 
     assert response.headers["content-type"].startswith("application/x-ndjson")
     events = read_events(response)
     assert events[0]["type"] == "sources"
     assert events[0]["sources"][0]["source"] == "handbook.md"
+    assert events[0]["sources"][0]["text"] == "Annual leave is 18 days."  # what the model read
+    assert events[0]["tools"] == []
     assert [e["text"] for e in events if e["type"] == "token"] == ["No", " [pricing.md]"]
     assert events[-1] == {"type": "done"}
 
@@ -200,14 +213,37 @@ def test_api_reports_errors_as_an_event(parts):
         yield
 
     engine = ChatEngine(retriever, chat_fn=lambda m: "", stream_fn=broken_stream)
-    with TestClient(create_app(engine)) as client:
+    with client_for(engine) as client:
         events = read_events(client.post("/api/chat", json={"session_id": "s1", "message": "hi"}))
     assert events[-1]["type"] == "error"
 
 
+def test_api_shows_tool_calls_with_their_result():
+    call = ToolCall("calculate_expense_approval", {"amount": 30000})
+    fake = FakeLLM(answer=("Team lead and CFO.",), tool_round=(call,))
+    engine = ChatEngine(FakeRetriever(), chat_fn=fake.chat, stream_fn=fake.stream)
+    with client_for(engine) as client:
+        events = read_events(client.post("/api/chat", json={"session_id": "s1", "message": "Who approves 30,000?"}))
+    tool = events[0]["tools"][0]
+    assert tool["name"] == "calculate_expense_approval" and tool["result"]["approvers"] == ["team lead", "CFO"]
+
+
+def test_api_lists_documents_and_returns_one_by_name(parts):
+    _, _, engine = parts
+    with client_for(engine) as client:
+        listed = client.get("/api/documents").json()
+        document = client.get("/api/documents/leave_policy_old.md").json()
+        assert client.get("/api/documents/missing.md").status_code == 404
+        assert client.get("/api/documents/..%2F.env").status_code == 404
+
+    assert [d["source"] for d in listed] == ["handbook.md", "leave_policy_old.md"]
+    assert document == {"source": "leave_policy_old.md", "title": "Leave Policy", "superseded": True,
+                        "text": "Annual leave is 15 days."}
+
+
 def test_api_rejects_empty_messages(parts):
     _, _, engine = parts
-    with TestClient(create_app(engine)) as client:
+    with client_for(engine) as client:
         assert client.post("/api/chat", json={"session_id": "s1", "message": ""}).status_code == 422
 
 

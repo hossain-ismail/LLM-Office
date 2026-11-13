@@ -6,13 +6,15 @@
 <title>Nodi Tech Assistant</title>
 <style>
   :root {
-    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #6b7385;
-    --user: #2f5bea; --user-text: #ffffff; --border: #e2e5eb; --error: #c62828;
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #6b7385; --accent: #2f5bea;
+    --accent-soft: #e8eefd; --user-text: #ffffff; --border: #e2e5eb; --error: #c62828;
+    --warn: #9a5b00; --warn-soft: #fff3df; --code: #f1f3f6;
   }
   @media (prefers-color-scheme: dark) {
     :root {
-      --bg: #12151c; --panel: #1b1f29; --text: #e6e8ee; --muted: #9098aa;
-      --user: #3d66f0; --user-text: #ffffff; --border: #2a303d; --error: #ef6b6b;
+      --bg: #12151c; --panel: #1b1f29; --text: #e6e8ee; --muted: #9098aa; --accent: #3d66f0;
+      --accent-soft: #232c45; --user-text: #ffffff; --border: #2a303d; --error: #ef6b6b;
+      --warn: #f0b45a; --warn-soft: #3a2c14; --code: #151922;
     }
   }
   * { box-sizing: border-box; }
@@ -21,69 +23,269 @@
     font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans Bengali", sans-serif;
     display: flex; flex-direction: column; height: 100dvh;
   }
-  header { padding: 14px 16px; border-bottom: 1px solid var(--border); background: var(--panel); }
+  button { font: inherit; color: inherit; }
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 12px 16px;
+    border-bottom: 1px solid var(--border); background: var(--panel);
+  }
+  header div { flex: 1; min-width: 0; }
   header h1 { margin: 0; font-size: 16px; }
   header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  #toggle-docs { display: none; }
+  .layout { flex: 1; display: flex; min-height: 0; }
+
+  /* Office documents sidebar */
+  aside { width: 290px; flex-shrink: 0; border-right: 1px solid var(--border); background: var(--panel); overflow-y: auto; padding: 12px; }
+  .aside-head { display: flex; align-items: center; justify-content: space-between; }
+  #close-docs { display: none; }
+  aside h2 { margin: 4px 4px 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  .doc-item {
+    display: block; width: 100%; text-align: left; padding: 8px 10px; margin-bottom: 4px;
+    border: 1px solid transparent; border-radius: 8px; background: none; cursor: pointer;
+  }
+  .doc-item:hover, .doc-item:focus-visible { background: var(--accent-soft); outline: none; }
+  .doc-item .title { display: block; font-size: 14px; }
+  .doc-item .file { display: block; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .badge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 4px; font-size: 11px; background: var(--warn-soft); color: var(--warn); vertical-align: 1px; }
+
+  /* Chat */
+  .chat { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   #messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; }
-  .msg { max-width: min(720px, 100%); padding: 10px 14px; border-radius: 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .user { align-self: flex-end; background: var(--user); color: var(--user-text); }
+  .msg { max-width: min(760px, 100%); padding: 10px 14px; border-radius: 12px; overflow-wrap: anywhere; }
+  .msg .text { white-space: pre-wrap; }
+  .user { align-self: flex-end; background: var(--accent); color: var(--user-text); white-space: pre-wrap; }
   .bot { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); }
-  .bot.pending::after { content: "▍"; animation: blink 1s steps(1) infinite; }
-  .bot.error { color: var(--error); }
-  .sources { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+  .bot.pending .text::after { content: "▍"; animation: blink 1s steps(1) infinite; }
+  .bot.error .text { color: var(--error); }
   @keyframes blink { 50% { opacity: 0; } }
+  .cited { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
+  .chip { padding: 2px 8px; border: 1px solid var(--border); border-radius: 999px; background: var(--accent-soft); font-size: 12px; cursor: pointer; }
+  details { margin-top: 8px; font-size: 13px; }
+  summary { cursor: pointer; color: var(--muted); }
+  .note { margin: 8px 0 0; color: var(--muted); }
+  .tool { margin-top: 8px; padding: 8px 10px; border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 4px; }
+  .passage { margin-top: 8px; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .passage-head { display: flex; gap: 8px; align-items: baseline; padding: 6px 10px; background: var(--code); }
+  .passage-head .where { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .passage-head .score { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .link { padding: 0; border: 0; background: none; color: var(--accent); cursor: pointer; text-decoration: underline; }
+  .passage pre { margin: 0; padding: 8px 10px; max-height: 180px; overflow-y: auto; white-space: pre-wrap; font: 12px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+  .welcome { align-self: center; max-width: 560px; text-align: center; color: var(--muted); margin-top: 8vh; }
+  .welcome h2 { color: var(--text); font-size: 18px; margin: 0 0 6px; }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 14px; }
+  .examples button { padding: 6px 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--panel); cursor: pointer; font-size: 13px; }
+  .examples button:hover { border-color: var(--accent); }
+
   form { display: flex; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); background: var(--panel); }
   input { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; }
-  button { padding: 10px 16px; border: 0; border-radius: 8px; background: var(--user); color: var(--user-text); font: inherit; cursor: pointer; }
-  button:disabled { opacity: 0.5; cursor: default; }
+  .primary { padding: 10px 16px; border: 0; border-radius: 8px; background: var(--accent); color: var(--user-text); cursor: pointer; }
+  .primary:disabled { opacity: 0.5; cursor: default; }
+  .secondary { padding: 6px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); cursor: pointer; }
+
+  /* Document viewer */
+  dialog { width: min(820px, calc(100vw - 32px)); max-height: calc(100dvh - 48px); padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); color: var(--text); }
+  dialog::backdrop { background: rgb(0 0 0 / .45); }
+  .viewer { display: flex; flex-direction: column; max-height: calc(100dvh - 50px); }
+  .viewer-head { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .viewer-head div { flex: 1; min-width: 0; }
+  .viewer-head h2 { margin: 0; font-size: 16px; }
+  .viewer-head p { margin: 2px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  #viewer-text { margin: 0; padding: 16px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, "Noto Sans Bengali", monospace; }
+
+  @media (max-width: 860px) {
+    #toggle-docs, #close-docs { display: inline-block; }
+    aside { display: none; position: fixed; inset: 0; width: auto; z-index: 5; border-right: 0; }
+    body.docs-open aside { display: block; }
+  }
 </style>
 </head>
 <body>
 <header>
-  <h1>Nodi Tech Assistant</h1>
-  <p>Answers come only from company documents, with sources. Reload the page to start a new conversation.</p>
+  <div>
+    <h1>Nodi Tech Assistant</h1>
+    <p>Answers come only from the office documents. Open a document, or expand "What the bot read", to check an answer.</p>
+  </div>
+  <button id="toggle-docs" class="secondary" aria-controls="documents">Documents</button>
+  <button id="new-chat" class="secondary">New chat</button>
 </header>
-<main id="messages" aria-live="polite"></main>
-<form id="form">
-  <input id="input" placeholder="Ask about HR, IT, expenses or NodiDesk…" autocomplete="off" required maxlength="2000">
-  <button id="send">Send</button>
-</form>
-<script>
-  const sessionId = crypto.randomUUID();
-  const messages = document.getElementById("messages");
-  const form = document.getElementById("form");
-  const input = document.getElementById("input");
-  const send = document.getElementById("send");
 
-  function addMessage(role, text) {
-    const div = document.createElement("div");
-    div.className = `msg ${role}`;
-    div.textContent = text;  // textContent, never innerHTML: model output is untrusted
-    messages.appendChild(div);
-    messages.scrollTop = messages.scrollHeight;
-    return div;
+<div class="layout">
+  <aside id="documents" aria-label="Office documents">
+    <div class="aside-head">
+      <h2>Office documents</h2>
+      <button id="close-docs" class="secondary">Close</button>
+    </div>
+    <div id="doc-list"><p class="note">Loading…</p></div>
+  </aside>
+
+  <div class="chat">
+    <main id="messages" aria-live="polite"></main>
+    <form id="form">
+      <input id="input" placeholder="Ask about HR, IT, expenses or NodiDesk…" autocomplete="off" required maxlength="2000">
+      <button id="send" class="primary">Send</button>
+    </form>
+  </div>
+</div>
+
+<dialog id="viewer" aria-labelledby="viewer-title">
+  <div class="viewer">
+    <div class="viewer-head">
+      <div>
+        <h2 id="viewer-title"></h2>
+        <p id="viewer-file"></p>
+      </div>
+      <button class="secondary" id="viewer-close">Close</button>
+    </div>
+    <pre id="viewer-text"></pre>
+  </div>
+</dialog>
+
+<script>
+  // All model and document text is inserted with textContent, never innerHTML: it is untrusted.
+  const EXAMPLES = [
+    "How many days of annual leave do I get?",
+    "What does error ND-1042 mean?",
+    "I made a claim of BDT 30,000. Who must approve it?",
+    "ক্যান্টিনে দুপুরের খাবারের দাম কত?",
+    "Is the NodiDesk Enterprise plan free?",
+  ];
+  let sessionId = crypto.randomUUID();
+  const $ = (id) => document.getElementById(id);
+  const messages = $("messages"), form = $("form"), input = $("input"), send = $("send");
+
+  function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
   }
 
-  function showCitedSources(bubble, answer) {
-    const cited = [...new Set([...answer.matchAll(/\[([^\]\s]+\.(?:md|pdf))\]/g)].map(m => m[1]))];
+  function badge(superseded) {
+    return superseded ? el("span", "badge", "SUPERSEDED") : document.createTextNode("");
+  }
+
+  // --- Office documents ---
+
+  async function loadDocuments() {
+    const list = $("doc-list");
+    try {
+      const documents = await (await fetch("/api/documents")).json();
+      list.replaceChildren(...documents.map((d) => {
+        const item = el("button", "doc-item");
+        const title = el("span", "title", d.title);
+        title.appendChild(badge(d.superseded));
+        item.append(title, el("span", "file", d.source));
+        item.addEventListener("click", () => openDocument(d.source));
+        return item;
+      }));
+    } catch {
+      list.replaceChildren(el("p", "note", "Could not load the documents."));
+    }
+  }
+
+  async function openDocument(source) {
+    document.body.classList.remove("docs-open");
+    $("viewer-title").textContent = source;
+    $("viewer-file").textContent = "";
+    $("viewer-text").textContent = "Loading…";
+    $("viewer").showModal();
+    try {
+      const response = await fetch(`/api/documents/${encodeURIComponent(source)}`);
+      if (!response.ok) throw new Error();
+      const d = await response.json();
+      $("viewer-title").replaceChildren(document.createTextNode(d.title), badge(d.superseded));
+      $("viewer-file").textContent = d.source.endsWith(".pdf")
+        ? `${d.source} · text extracted from the PDF, as the bot sees it`
+        : d.source;
+      $("viewer-text").textContent = d.text;
+      $("viewer-text").scrollTop = 0;
+    } catch {
+      $("viewer-text").textContent = "This document is not in the office data.";
+    }
+  }
+
+  $("viewer-close").addEventListener("click", () => $("viewer").close());
+  $("viewer").addEventListener("click", (e) => { if (e.target === $("viewer")) $("viewer").close(); });
+  $("toggle-docs").addEventListener("click", () => document.body.classList.add("docs-open"));
+  $("close-docs").addEventListener("click", () => document.body.classList.remove("docs-open"));
+
+  // --- Chat ---
+
+  function scrollDown() { messages.scrollTop = messages.scrollHeight; }
+
+  function showWelcome() {
+    const box = el("div", "welcome");
+    box.append(el("h2", "", "Ask a question about Nodi Tech"),
+               el("p", "", "Every answer cites the office document it came from. Try one of these:"));
+    const examples = el("div", "examples");
+    for (const q of EXAMPLES) {
+      const b = el("button", "", q);
+      b.type = "button";
+      b.addEventListener("click", () => { input.value = q; form.requestSubmit(); });
+      examples.appendChild(b);
+    }
+    box.appendChild(examples);
+    messages.replaceChildren(box);
+  }
+
+  function showCited(bubble, answer) {
+    const cited = [...new Set([...answer.matchAll(/\[([^\]\s]+\.(?:md|pdf))\]/g)].map((m) => m[1]))];
     if (!cited.length) return;
-    const div = document.createElement("div");
-    div.className = "sources";
-    div.textContent = "Sources: " + cited.join(", ");
-    bubble.appendChild(div);
+    const row = el("div", "cited", "Sources:");
+    for (const source of cited) {
+      const chip = el("button", "chip", source);
+      chip.type = "button";
+      chip.title = "Open this document";
+      chip.addEventListener("click", () => openDocument(source));
+      row.appendChild(chip);
+    }
+    bubble.appendChild(row);
+  }
+
+  // What the bot was given: the rewritten search, any tool result, and the 5 retrieved passages.
+  function showContext(bubble, question, event) {
+    const details = el("details");
+    details.appendChild(el("summary", "", `What the bot read (${event.sources.length} passages)`));
+    if (event.search_query !== question) {
+      details.appendChild(el("p", "note", `Follow-up understood as: "${event.search_query}"`));
+    }
+    for (const tool of event.tools) {
+      const box = el("div", "tool");
+      box.append(el("strong", "", `Calculated in code: ${tool.name}(${JSON.stringify(tool.arguments)})`),
+                 el("div", "", tool.result.conclusion || tool.result.error || JSON.stringify(tool.result)));
+      details.appendChild(box);
+    }
+    event.sources.forEach((s, i) => {
+      const passage = el("div", "passage");
+      const head = el("div", "passage-head");
+      const where = el("span", "where", `${i + 1}. `);
+      const link = el("button", "link", s.source);
+      link.type = "button";
+      link.addEventListener("click", () => openDocument(s.source));
+      where.append(link, document.createTextNode(s.section ? ` › ${s.section}` : ""), badge(s.superseded));
+      head.append(where, el("span", "score", `relevance ${s.score.toFixed(2)}`));
+      passage.append(head, el("pre", "", s.text));
+      details.appendChild(passage);
+    });
+    bubble.appendChild(details);
   }
 
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const question = input.value.trim();
     if (!question) return;
+    messages.querySelector(".welcome")?.remove();
     input.value = "";
     send.disabled = true;
-    addMessage("user", question);
-    const bubble = addMessage("bot pending", "");
-    const answerText = document.createTextNode("");
+
+    messages.appendChild(el("div", "msg user", question));
+    const bubble = el("div", "msg bot pending");
+    const answerText = el("div", "text");
     bubble.appendChild(answerText);
-    let answer = "";
+    messages.appendChild(bubble);
+    scrollDown();
+    let answer = "", context = null;
 
     try {
       const response = await fetch("/api/chat", {
@@ -104,17 +306,14 @@
         const lines = buffer.split("\n");
         buffer = lines.pop();
         for (const line of lines.filter(Boolean)) {
-          const event = JSON.parse(line);
-          if (event.type === "token") {
-            answer += event.text;
-            answerText.textContent = answer;
-            messages.scrollTop = messages.scrollHeight;
-          } else if (event.type === "error") {
-            throw new Error(event.message);
-          }
+          const e = JSON.parse(line);
+          if (e.type === "sources") context = e;
+          else if (e.type === "token") { answer += e.text; answerText.textContent = answer; scrollDown(); }
+          else if (e.type === "error") throw new Error(e.message);
         }
       }
-      showCitedSources(bubble, answer);
+      showCited(bubble, answer);
+      if (context) showContext(bubble, question, context);
     } catch (error) {
       bubble.classList.add("error");
       answerText.textContent = answer + (answer ? "\n\n" : "") + error.message;
@@ -124,6 +323,15 @@
       input.focus();
     }
   });
+
+  $("new-chat").addEventListener("click", () => {
+    sessionId = crypto.randomUUID();  // the server starts a fresh 6-turn memory for a new id
+    showWelcome();
+    input.focus();
+  });
+
+  loadDocuments();
+  showWelcome();
 </script>
 </body>
 </html>

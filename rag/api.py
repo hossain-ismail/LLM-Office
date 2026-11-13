@@ -1,9 +1,13 @@
 """HTTP API and web page.
 
 POST /api/chat streams NDJSON: one JSON object per line, so the browser can show tokens as they arrive.
-    {"type": "sources", "search_query": "...", "sources": [{"source", "section", "score"}, ...]}
+    {"type": "sources", "search_query": "...", "sources": [{"source", "section", "score", "text", "superseded"}, ...],
+     "tools": [{"name", "arguments", "result"}, ...]}
     {"type": "token", "text": "..."}            (many)
     {"type": "done"}   or   {"type": "error", "message": "..."}
+
+GET /api/documents lists the office documents; GET /api/documents/{source} returns one as parsed text,
+so answers can be checked against what the company provided.
 
 Run from the project root:  .venv/bin/uvicorn rag.api:app
 Qdrant local mode allows one process at a time: stop the server before running eval scripts.
@@ -14,12 +18,14 @@ from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from rag import config
 from rag.chat import ChatEngine, ChatSession
+from rag.parsing import Document, load_documents
+from rag.tools import run_tool
 
 logger = logging.getLogger(__name__)
 INDEX_HTML = config.PROJECT_ROOT / "static" / "index.html"
@@ -50,11 +56,12 @@ def _line(event: dict) -> str:
     return json.dumps(event, ensure_ascii=False) + "\n"
 
 
-def create_app(engine: ChatEngine | None = None) -> FastAPI:
-    """Pass an engine to skip loading models (used by tests)."""
+def create_app(engine: ChatEngine | None = None, documents: list[Document] | None = None) -> FastAPI:
+    """Pass an engine to skip loading models, and documents to skip parsing data/ (used by tests)."""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        app.state.documents = {d.source: d for d in (documents or load_documents(config.DATA_DIR))}
         if engine is not None:
             app.state.engine = engine
             yield
@@ -76,6 +83,20 @@ def create_app(engine: ChatEngine | None = None) -> FastAPI:
     def index() -> FileResponse:
         return FileResponse(INDEX_HTML)
 
+    @app.get("/api/documents")
+    def list_documents(request: Request) -> list[dict]:
+        return [{"source": d.source, "title": d.title, "superseded": d.superseded}
+                for d in request.app.state.documents.values()]
+
+    # Looked up by name in the loaded documents, never opened as a path, so "../.env" cannot be read.
+    @app.get("/api/documents/{source}")
+    def get_document(source: str, request: Request) -> dict:
+        document = request.app.state.documents.get(source)
+        if document is None:
+            raise HTTPException(status_code=404, detail="Unknown document")
+        return {"source": document.source, "title": document.title, "superseded": document.superseded,
+                "text": document.text}
+
     # A plain (sync) def: FastAPI runs it in a worker thread, so the blocking model calls
     # do not freeze the server.
     @app.post("/api/chat")
@@ -89,9 +110,13 @@ def create_app(engine: ChatEngine | None = None) -> FastAPI:
                     "type": "sources",
                     "search_query": reply.search_query,
                     "sources": [
-                        {"source": r.chunk.source, "section": r.chunk.section, "score": round(r.score, 3)}
+                        {"source": r.chunk.source, "section": r.chunk.section, "score": round(r.score, 3),
+                         "text": r.chunk.text, "superseded": r.chunk.superseded}
                         for r in reply.sources
                     ],
+                    # run_tool is a pure function, so running it again gives the result the model saw.
+                    "tools": [{"name": c.name, "arguments": c.arguments, "result": json.loads(run_tool(c.name, c.arguments))}
+                              for c in reply.tool_calls],
                 })
                 for token in reply.tokens:
                     yield _line({"type": "token", "text": token})

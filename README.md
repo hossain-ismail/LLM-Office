@@ -55,7 +55,15 @@ HF_HUB_OFFLINE=0 .venv/bin/python -c "from rag.reranker import Reranker; Reranke
 .venv/bin/uvicorn rag.api:app       # then open http://127.0.0.1:8000
 ```
 
-The page streams each answer as it is written and lists the cited source files under it.
+The page streams each answer as it is written. To check an answer against the office data:
+
+- **Office documents** (left panel, or the *Documents* button on a phone): all 12 files. Click one to
+  read its full text; the PDF is shown as the text extracted from it, which is exactly what the bot sees.
+  The superseded leave policy is marked.
+- **Sources** under each answer: click a cited file to open it.
+- **What the bot read** under each answer: the 5 passages it was given, with file, section and
+  relevance score. It also shows how a follow-up was understood, and the calculator result when the
+  expense-approval tool was used.
 
 **Run one thing at a time.** Qdrant runs inside the Python process (local mode) and allows only
 one process to open the index, so stop the server (Ctrl+C) before running the scripts below.
