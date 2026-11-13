@@ -1,0 +1,147 @@
+<h1>৪. মেশিন, RAM ও Disk পরিকল্পনা</h1>
+<p>মডেল নামানোর আগে হিসাব করতে হয় সেটা মেশিনে আঁটবে কি না। নিয়ম ছিল: <b>"শুধু quantized বলেই মডেল আঁটবে — এমন ধরে নেওয়া যাবে না।"</b> RAM-এ শুধু মডেলের weight নয়, আরও অনেক কিছু থাকে।</p>
+
+<h2>৪.১ Apple Silicon-এর Unified Memory</h2>
+<p>M2 চিপে CPU ও GPU একই 16 GB RAM ভাগ করে ব্যবহার করে (unified memory)। আলাদা graphics card নেই, তাই মডেল GPU-তে চালালেও সেটা এই 16 GB থেকেই জায়গা নেয় — সাথে macOS, browser, editor সবাই।</p>
+
+<h2>৪.২ RAM-এর হিসাব (চলমান অবস্থায়)</h2>
+<table>
+  <tr><th>অংশ</th><th>আনুমানিক RAM</th><th>মন্তব্য</th></tr>
+  <tr><td>LLM: qwen3.5:4b (Q4_K_M) + KV cache (8192 token)</td><td>≈ 3.3 GB</td><td><code>ollama ps</code> দিয়ে দেখা</td></tr>
+  <tr><td>Embedding: bge-m3</td><td>≈ 0.7 GB</td><td>Ollama-তেই চলে</td></tr>
+  <tr><td>Reranker: bge-reranker-v2-m3 (fp16, MPS)</td><td>≈ 1.1 GB</td><td>disk-এ 2.3 GB, half precision-এ অর্ধেক</td></tr>
+  <tr><td>Python + PyTorch + Qdrant</td><td>≈ 1 GB</td><td></td></tr>
+  <tr><td><b>মোট</b></td><td><b>≈ 6 GB</b></td><td>বাকিটা macOS ও অন্য app-এর জন্য</td></tr>
+</table>
+<div class="box why">
+  <b class="label">কেন 8B নয়, 4B?</b>
+  <p>8B মডেল Q4-এ প্রায় 5–6 GB, সাথে KV cache — মোট 9–10 GB ছাড়িয়ে যেত। Chrome ইত্যাদি খোলা থাকলে macOS <b>swap</b> (disk-কে RAM হিসেবে ব্যবহার) শুরু করত, তখন সব কিছু অনেক ধীর হয়ে যায়। তাছাড়া 8B-র গতি 4B-র প্রায় অর্ধেক। আমাদের প্রশ্নগুলোর উত্তর ডকুমেন্টেই থাকে, তাই "বুদ্ধি"র চেয়ে নির্দেশ মানা ও ডকুমেন্ট থেকে নিখুঁত তথ্য তুলে আনা বেশি জরুরি — 4B তাতে যথেষ্ট।</p>
+</div>
+
+<h2>৪.৩ Disk-এর হিসাব</h2>
+<table>
+  <tr><th>জিনিস</th><th>আকার</th></tr>
+  <tr><td>qwen3.5:4b-q4_K_M (LLM)</td><td>3.3 GB</td></tr>
+  <tr><td>bge-m3 (embedding)</td><td>1.2 GB</td></tr>
+  <tr><td>bge-reranker-v2-m3 (Hugging Face cache)</td><td>2.3 GB</td></tr>
+  <tr><td>.venv (Python package, PyTorch সহ)</td><td>1.2 GB</td></tr>
+  <tr><td><b>মোট</b></td><td><b>≈ 8 GB</b></td></tr>
+</table>
+<pre class="code">df -h /System/Volumes/Data      # disk-এ কত জায়গা খালি — বড় download-এর আগে সবসময় দেখুন
+du -sh ~/.ollama/models          # Ollama মডেলগুলো কত জায়গা নিয়েছে
+sysctl vm.swapusage              # macOS কত swap ব্যবহার করছে</pre>
+<div class="box warn">
+  <b class="label">"হারানো" disk space-এর রহস্য</b>
+  <p>কাজের মাঝে দেখা গেল free space 13 GB থেকে 8.6 GB-তে নেমে গেছে, যদিও আমরা একটা মডেল মুছেছিলাম। কারণ ছিল macOS-এর <b>swap file</b> — RAM-এ চাপ পড়লে macOS disk-এ swap বানায় (তখন 10.5 GB পর্যন্ত)। App বন্ধ করলে বা restart দিলে এই জায়গা ফিরে আসে।</p>
+</div>
+
+<h1>৫. ইনস্টলেশন — ধাপে ধাপে</h1>
+<h2>৫.১ Homebrew</h2>
+<p>Homebrew হলো macOS-এর package manager — terminal থেকে software install করার সহজ উপায়।</p>
+<pre class="code">/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+brew --version
+brew update          # Homebrew নিজেকে হালনাগাদ করে</pre>
+<div class="box warn">
+  <b class="label">যে সমস্যা হয়েছিল</b>
+  <p><code>brew install</code> এই error দিয়েছিল: <i>"unknown or unsupported macOS version: :dunno"</i>। কারণ পুরনো Homebrew নতুন macOS চিনত না। সমাধান: <code>brew update</code> দিয়ে Homebrew হালনাগাদ করা।</p>
+</div>
+
+<h2>৫.২ Ollama ইনস্টল ও চালু করা</h2>
+<p><b>Ollama</b> হলো একটি program যেটি নিজের কম্পিউটারে LLM চালায় এবং <code>http://localhost:11434</code>-এ একটি HTTP API দেয়। এটি ভেতরে llama.cpp ব্যবহার করে, যা Apple Silicon-এর GPU (Metal) দিয়ে মডেল চালায়। কোনো ডেটা ইন্টারনেটে যায় না — privacy নিশ্চিত।</p>
+<pre class="code">brew install ollama python@3.12
+brew services start ollama      # background service হিসেবে চালু (login-এ নিজে চালু হবে)
+ollama --version
+curl http://localhost:11434     # উত্তর আসবে: "Ollama is running"</pre>
+<div class="box why">
+  <b class="label">brew service-এর দুটি বিশেষ setting</b>
+  <p>Homebrew-এর Ollama service নিজেই দুটি environment variable দেয়: <code>OLLAMA_FLASH_ATTENTION=1</code> (attention হিসাব দ্রুত ও কম মেমরিতে) এবং <code>OLLAMA_KV_CACHE_TYPE=q8_0</code> (KV cache 8-bit-এ, ফলে লম্বা context-এ RAM প্রায় অর্ধেক)। যাচাই করতে: <code>plutil -p ~/Library/LaunchAgents/*ollama*.plist</code>।</p>
+</div>
+
+<h2>৫.৩ মডেল নামানো (pull)</h2>
+<pre class="code">df -h /System/Volumes/Data              # আগে জায়গা দেখে নিন
+ollama pull qwen3.5:4b-q4_K_M           # LLM — 3.3 GB
+ollama pull bge-m3                      # Embedding model — 1.2 GB
+ollama list                             # কোন কোন মডেল আছে
+ollama show qwen3.5:4b-q4_K_M           # মডেলের তথ্য: parameter, context, capability
+ollama show qwen3.5:4b-q4_K_M --parameters   # default sampling setting (খুব জরুরি!)
+ollama ps                               # এখন কোন মডেল RAM-এ লোড আছে, কত জায়গা নিচ্ছে
+ollama rm <model>                       # অপ্রয়োজনীয় মডেল মুছে জায়গা খালি করা</pre>
+<p>মডেলের নামের অংশগুলো: <code>qwen3.5</code> = মডেল পরিবার ও সংস্করণ, <code>4b</code> = ৪০০ কোটি parameter, <code>q4_K_M</code> = 4-bit quantization (K-quant, Medium মান)।</p>
+
+<h2>৫.৪ ছোট একটা পরীক্ষা: terminal থেকে LLM-এর সাথে কথা</h2>
+<pre class="code">ollama run qwen3.5:4b-q4_K_M "Say hello in Bangla"
+
+# অথবা HTTP API দিয়ে (আমাদের Python code ঠিক এটাই করে):
+curl http://localhost:11434/api/chat -d '{
+  "model": "qwen3.5:4b-q4_K_M",
+  "messages": [{"role": "user", "content": "Reply with just: OK"}],
+  "stream": false, "think": false
+}'</pre>
+
+<h2>৫.৫ প্রজেক্ট ফোল্ডার ও Git</h2>
+<pre class="code">mkdir -p ~/Workspaces/LLM/office_project && cd ~/Workspaces/LLM/office_project
+git init
+unzip ~/Downloads/rag_chatbot_kit.zip      # data/, eval/ ও brief বের করা
+cp ~/Downloads/rag_chatbot_project_brief.md PROJECT_BRIEF.md</pre>
+<p><code>.gitignore</code> ফাইল — যেগুলো git-এ যাবে না:</p>
+<pre class="code">.venv/
+__pycache__/
+.pytest_cache/
+.DS_Store
+.env
+storage/
+.claude/worktrees/</pre>
+<div class="box why">
+  <b class="label">কেন এগুলো git-এ নয়?</b>
+  <p><code>.venv</code> (1.2 GB) যেকোনো মেশিনে <code>requirements.txt</code> থেকে আবার বানানো যায়। <code>storage/</code> হলো index, <code>scripts.ingest</code> চালালেই তৈরি হয়। <code>.env</code>-এ secret থাকতে পারে — Brief-এর নিয়ম: secret কখনো commit নয়।</p>
+</div>
+
+<h2>৫.৬ Python virtual environment</h2>
+<p>Virtual environment (<code>.venv</code>) হলো প্রজেক্টের নিজস্ব আলাদা Python, যাতে এক প্রজেক্টের package অন্য প্রজেক্ট বা system Python-এর সাথে মিশে না যায়।</p>
+<pre class="code">python3.12 -m venv .venv                 # .venv ফোল্ডারে আলাদা Python তৈরি
+.venv/bin/python --version               # Python 3.12.x
+.venv/bin/pip install -r requirements.txt</pre>
+
+<h2>৫.৭ requirements.txt — প্রতিটি package কেন</h2>
+<table>
+  <tr><th>Package (version)</th><th>কাজ</th></tr>
+  <tr><td>ollama==0.6.3</td><td>Ollama server-এর সাথে কথা বলার Python client (chat, stream, embed)।</td></tr>
+  <tr><td>qdrant-client==1.20.0</td><td>Vector database। "Local mode"-এ আলাদা server ছাড়াই ফোল্ডারে ডেটা রাখে।</td></tr>
+  <tr><td>rank-bm25==0.2.2</td><td>BM25 keyword search — খুব ছোট library।</td></tr>
+  <tr><td>pdfplumber==0.11.10</td><td>PDF থেকে লেখা ও table বের করা।</td></tr>
+  <tr><td>sentence-transformers==6.3.0</td><td>Reranker (CrossEncoder) চালানো; সাথে PyTorch ও transformers আসে।</td></tr>
+  <tr><td>fastapi==0.162.5</td><td>HTTP API server বানানোর framework।</td></tr>
+  <tr><td>uvicorn==0.54.0</td><td>FastAPI app চালানোর web server।</td></tr>
+  <tr><td>python-dotenv==1.2.4</td><td><code>.env</code> ফাইল থেকে setting পড়া।</td></tr>
+  <tr><td>pytest==9.2.0</td><td>Automated test চালানো।</td></tr>
+</table>
+<div class="box why">
+  <b class="label">কেন LangChain/LlamaIndex নেই?</b>
+  <p>নির্দেশ ছিল "অপ্রয়োজনীয় বড় dependency নয়, overengineering নয়"। প্রতিটি ধাপ কয়েক লাইনের সাধারণ Python — পড়া, বোঝা ও test করা সহজ। শেখার প্রজেক্টে framework ভেতরের কাজ লুকিয়ে ফেলে। Version "pin" করা (<code>==</code>) হয়েছে যাতে অন্য মেশিনে হুবহু একই আচরণ পাওয়া যায়।</p>
+</div>
+
+<h2>৫.৮ .env ফাইল (setting)</h2>
+<pre class="code">cp .env.example .env</pre>
+<pre class="code"># .env.example
+OLLAMA_HOST=http://localhost:11434
+LLM_MODEL=qwen3.5:4b-q4_K_M
+EMBED_MODEL=bge-m3
+RERANK_MODEL=BAAI/bge-reranker-v2-m3
+# Context window for the LLM (tokens). Prompt needs ~3-4k; 8k leaves room for the answer.
+NUM_CTX=8192
+# Use only locally cached Hugging Face models (the reranker); never call the Hub at runtime.
+HF_HUB_OFFLINE=1</pre>
+
+<h2>৫.৯ Reranker একবার download করা</h2>
+<p>Reranker Ollama-তে চলে না; এটি Hugging Face থেকে আসে এবং <code>~/.cache/huggingface</code>-এ জমা থাকে। <code>HF_HUB_OFFLINE=1</code> থাকায় পরে আর কখনো ইন্টারনেটে যায় না; তাই প্রথমবার শুধু এটি 0 করে download করতে হয়:</p>
+<pre class="code">HF_HUB_OFFLINE=0 .venv/bin/python -c "from rag.reranker import Reranker; Reranker()"</pre>
+
+<h2>৫.১০ Index বানানো, test ও server চালানো</h2>
+<pre class="code">.venv/bin/python -m scripts.ingest          # ১২ ডকুমেন্ট → ৫০ chunk → Qdrant (≈ 3 সেকেন্ড)
+.venv/bin/python -m scripts.ingest --show   # প্রতিটি chunk চোখে দেখে যাচাই (M1)
+.venv/bin/python -m pytest                  # ৫০টি test
+.venv/bin/uvicorn rag.api:app --port 8765   # server চালু → http://127.0.0.1:8765</pre>
+<div class="box warn">
+  <b class="label">একসাথে একটি process</b>
+  <p>Qdrant local mode-এ একবারে একটি process-ই index খুলতে পারে। Server চালু থাকলে evaluation script চলবে না (error: <i>"Storage folder ... is already accessed by another instance"</i>)। আগে server বন্ধ করুন (<b>Ctrl+C</b>)।</p>
+</div>

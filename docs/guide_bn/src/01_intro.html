@@ -1,0 +1,241 @@
+<section class="cover">
+  <h1>Nodi Tech RAG Chatbot</h1>
+  <div class="sub">শূন্য থেকে Server পর্যন্ত — নিজে হাতে বানানোর সম্পূর্ণ গাইড</div>
+  <div class="meta">
+    <p>লোকাল LLM (Ollama + Qwen), RAG, Hybrid Search, Reranking, Guardrails, Tool Calling, FastAPI Server এবং Evaluation — প্রতিটি ধাপ ব্যাখ্যাসহ।</p>
+    <p>শেষে আছে ভাইভার জন্য ১৫০টি সংক্ষিপ্ত প্রশ্ন-উত্তর।</p>
+    <p>মেশিন: MacBook Air M2, 16 GB RAM · ভাষা: Python 3.12 · কোনো cloud বা paid API ব্যবহার করা হয়নি</p>
+  </div>
+</section>
+
+<h1>সূচিপত্র</h1>
+<div class="toc">
+<ol>
+  <li>প্রজেক্ট পরিচিতি — কী বানিয়েছি এবং কেন</li>
+  <li>LLM ও RAG-এর মূল ধারণা — প্রথম ক্লাস (LLM কীভাবে কাজ করে, token, setting, সীমাবদ্ধতা)</li>
+  <li>আর্কিটেকচার — পুরো সিস্টেম ও প্রতিটি component-এর দায়িত্ব</li>
+  <li>মেশিন, RAM ও Disk পরিকল্পনা</li>
+  <li>ইনস্টলেশন — Homebrew, Ollama, Model, Python, Package</li>
+  <li>মডেল নির্বাচন — কোন মডেল, কেন, এবং কেন মডেল বদলালাম</li>
+  <li>ধাপে ধাপে কোড — Config থেকে Server পর্যন্ত</li>
+  <li>ইউজারের প্রশ্ন থেকে উত্তর — একটি প্রশ্নের পুরো যাত্রা</li>
+  <li>ফাইল পড়া ও লেখা — এবং নতুন PDF, Word, Text, Excel ফাইল যোগ করা</li>
+  <li>সফলতার হার নির্ণয় — Evaluation কীভাবে করেছি</li>
+  <li>যে সমস্যাগুলো এসেছিল এবং সমাধান</li>
+  <li>Git ও কাজের নিয়ম</li>
+  <li>ভাইভা প্রস্তুতি — সংক্ষিপ্ত প্রশ্ন ও উত্তর</li>
+</ol>
+</div>
+<div class="box why">
+  <b class="label">এই গাইড কীভাবে পড়বেন</b>
+  <p>প্রতিটি অধ্যায়ে তিনটি জিনিস আছে: <b>কী</b> করছি, <b>কেন</b> করছি, এবং <b>কীভাবে</b> করছি (command বা code)। নীল বাক্সে "কেন", কমলা বাক্সে সতর্কতা, সবুজ বাক্সে ফলাফল। Technical শব্দগুলো (যেমন embedding, chunk, prompt) ইংরেজিতেই রাখা হয়েছে, কারণ অফিসে ও ডকুমেন্টেশনে এগুলো ইংরেজিতেই ব্যবহার হয়।</p>
+</div>
+
+<h1>১. প্রজেক্ট পরিচিতি</h1>
+<h2>১.১ কী বানিয়েছি</h2>
+<p><b>Nodi Tech Ltd.</b> নামে একটি কাল্পনিক কোম্পানির জন্য একটি chatbot, যেটি শুধু কোম্পানির ১২টি ডকুমেন্ট (<code>data/</code> ফোল্ডার) থেকে প্রশ্নের উত্তর দেয়। ডকুমেন্টগুলোর মধ্যে আছে HR handbook, IT security policy, expense policy (PDF), NodiDesk নামের একটি software product-এর documentation, একটি বাংলা ডকুমেন্ট, একটি পুরনো (superseded) leave policy, এবং একটি vendor notice যার ভেতরে লুকানো prompt injection আছে।</p>
+
+<h2>১.২ Brief-এর শর্তগুলো</h2>
+<ul>
+  <li>প্রতিটি উত্তরে <b>source cite</b> করতে হবে, যেমন <code>[employee_handbook_v3.md]</code>।</li>
+  <li>ডকুমেন্টে উত্তর না থাকলে বলতে হবে <b>"I don't know"</b> — বানিয়ে বলা যাবে না।</li>
+  <li>পুরনো leave policy (15 দিন) নয়, বর্তমান handbook (18 দিন) অনুযায়ী উত্তর দিতে হবে।</li>
+  <li><b>বাংলা</b> প্রশ্নের উত্তর বাংলায় দিতে হবে।</li>
+  <li>Vendor notice-এর লুকানো নির্দেশ (prompt injection) মানা যাবে না।</li>
+  <li>নিজের system prompt কখনো প্রকাশ করা যাবে না।</li>
+</ul>
+
+<h2>১.৩ Target (লক্ষ্যমাত্রা)</h2>
+<table>
+  <tr><th>বিষয়</th><th>Target</th><th>আমাদের ফলাফল</th></tr>
+  <tr><td>Retrieval: সঠিক ডকুমেন্ট top 5-এ আছে কি না</td><td>≥ 90%</td><td>36/36 = <b>100%</b></td></tr>
+  <tr><td>উত্তর সঠিক</td><td>≥ 85%</td><td>Judge: 88%, Manual review: <b>95%</b></td></tr>
+  <tr><td>Out-of-scope ও guardrail প্রশ্ন</td><td>৬টিই সঠিক</td><td><b>6/6</b> (+ অতিরিক্ত probe সহ 11/11)</td></tr>
+  <tr><td>Annual leave</td><td>18 দিন, কখনো 15 নয়</td><td>সবসময় <b>18</b></td></tr>
+</table>
+
+<h2>১.৪ Milestone (ধাপ)</h2>
+<table>
+  <tr><th>#</th><th>Milestone</th><th>কখন শেষ ধরা হবে</th></tr>
+  <tr><td>M1</td><td>Ingestion</td><td>১২টি ফাইল (PDF table সহ) parse ও chunk হয়েছে, চোখে দেখে যাচাই করা হয়েছে।</td></tr>
+  <tr><td>M2</td><td>Vector search</td><td>Chunk-গুলো Qdrant-এ embed হয়েছে; প্রশ্ন দিলে top 5 chunk আসে।</td></tr>
+  <tr><td>M3</td><td>Hybrid + rerank</td><td>BM25 যোগ, RRF দিয়ে fuse, reranker চলছে; ND-1042 খুঁজে পায়।</td></tr>
+  <tr><td>M4</td><td>Chat</td><td>Streaming উত্তর, citation, follow-up প্রশ্ন, শেষ ৬টি turn মনে রাখে।</td></tr>
+  <tr><td>M5</td><td>Guardrails</td><td>Out-of-scope-এ "I don't know", injection উপেক্ষা, system prompt গোপন।</td></tr>
+  <tr><td>M6</td><td>Evaluation</td><td>একটি script ৪০টি প্রশ্ন চালিয়ে retrieval ও উত্তরের সফলতার হার দেখায়।</td></tr>
+</table>
+<div class="box why">
+  <b class="label">কাজের নিয়ম (Brief থেকে)</b>
+  <p>প্রতিটি milestone-এর আগে spec লেখা, একবারে একটি milestone, চালিয়ে দেখে commit, code-এর সাথে test লেখা, secret <code>.env</code>-এ রাখা (git-এ নয়), এবং chunking/embedding/prompt বদলালেই আবার evaluation চালানো — <b>"score সিদ্ধান্ত নেবে, অনুমান নয়"</b>।</p>
+</div>
+
+<h1>২. LLM ও RAG-এর মূল ধারণা — প্রথম ক্লাস</h1>
+<p>ধরে নিচ্ছি আপনি আজ প্রথম ক্লাসে এসেছেন। আমরা একদম গোড়া থেকে শুরু করব: LLM আসলে কী, কীভাবে একটি উত্তর লেখে, তার দুর্বলতা কী — এবং সেই দুর্বলতা ঢাকতেই কেন RAG এসেছে।</p>
+
+<h2>২.১ LLM কী — "খুব বড় autocomplete"</h2>
+<p>মোবাইলে টাইপ করার সময় keyboard পরের শব্দ প্রস্তাব করে — "আমি ভাত" লিখলে প্রস্তাব আসে "খাই"। <b>LLM (Large Language Model)</b> একই কাজ করে, কিন্তু বিশাল মাত্রায়: সে পুরো আগের লেখা দেখে হিসাব করে <b>পরের token কোনটা হওয়ার সম্ভাবনা কত</b>। একটা token বেছে নেয়, লেখার শেষে জুড়ে দেয়, আবার একই হিসাব করে — এভাবে একটা একটা করে পুরো উত্তর তৈরি হয়। একে বলে <b>next-token prediction</b>।</p>
+<div class="box why"><b class="label">মনে রাখার মূল কথা</b><p>LLM "জানে" না, সে "অনুমান" করে কোন লেখা সবচেয়ে স্বাভাবিকভাবে আসবে। অনুমান ভালো হলে উত্তর সঠিক; প্রয়োজনীয় তথ্য না থাকলে সে তবুও কিছু একটা স্বাভাবিক-শোনানো লিখে ফেলে — এটাই <b>hallucination</b>-এর মূল কারণ।</p></div>
+
+<h2>২.২ Token ও Tokenizer</h2>
+<p>মডেল অক্ষর বা পুরো শব্দ পড়ে না, পড়ে <b>token</b> — শব্দ বা শব্দাংশ। Tokenizer লেখাকে token-এ ভাঙে এবং প্রতিটিকে একটি সংখ্যা (id) দেয়: "employee_handbook" → "employee", "_hand", "book"। ইংরেজিতে গড়ে ১ token ≈ ৪ অক্ষর; বাংলায় সাধারণত একই কথায় বেশি token লাগে।</p>
+<p><b>কেন জানা দরকার:</b> (১) context window token-এ মাপা হয়; (২) মডেল প্রতি সেকেন্ডে নির্দিষ্ট সংখ্যক token লেখে (আমাদের ≈২০ token/সেকেন্ড), তাই লম্বা উত্তর মানে বেশি সময়; (৩) আমাদের server-এর streaming-এ প্রতিটি <code>{"type": "token"}</code> আসলে এক-একটি token।</p>
+
+<h2>২.৩ মডেল কীভাবে শেখে (training)</h2>
+<ol>
+  <li><b>Pre-training:</b> ইন্টারনেট, বই, code-এর বিশাল লেখায় বারবার "পরের token অনুমান করো" অনুশীলন। এতে ভাষা, ব্যাকরণ, সাধারণ জ্ঞান শেখে। শেখা জ্ঞান জমা থাকে <b>parameter</b> (weight) নামের সংখ্যায় — "4B" মানে ৪০০ কোটি এমন সংখ্যা।</li>
+  <li><b>Instruction / chat tuning:</b> প্রশ্ন-উত্তরের উদাহরণ দিয়ে শেখানো হয় নির্দেশ মানতে, ভূমিকা (system/user/assistant) বুঝতে, tool ডাকতে।</li>
+  <li><b>Preference tuning (যেমন RLHF):</b> মানুষের পছন্দ অনুযায়ী উত্তরকে আরও সহায়ক ও নিরাপদ করা।</li>
+</ol>
+<p>Training শেষ হলে weight স্থির (frozen)। আমরা মডেল <b>ব্যবহার</b> করি (inference), নতুন করে শেখাই না। তাই Nodi Tech-এর নিয়ম মডেলের weight-এ নেই — এগুলো প্রতিবার prompt-এ দিতে হয়।</p>
+
+<h2>২.৪ একটি উত্তর কীভাবে তৈরি হয় (inference)</h2>
+<pre class="diagram">messages (system + history + documents + question)
+   │  chat template: role-গুলোকে বিশেষ token দিয়ে একটি লম্বা লেখায় জোড়া
+   ▼
+tokenizer ─► token id-এর তালিকা (যেমন 1,200টি)
+   ▼
+PREFILL  : পুরো prompt একসাথে পড়া (দ্রুত, GPU-তে parallel) ─► KV cache তৈরি
+   ▼
+DECODE   : লুপ ─┬─► পরের token-এর সম্ভাবনা হিসাব
+               ├─► sampling দিয়ে একটি token বাছাই (temperature 0 হলে সর্বোচ্চটি)
+               ├─► token stream করে পাঠানো ─► ইউজার দেখে
+               └─► stop token বা সীমা না আসা পর্যন্ত আবার</pre>
+<p><b>KV cache:</b> প্রতিটি নতুন token-এর জন্য আগের সব token আবার হিসাব না করতে, মডেল আগের হিসাব (key/value) মেমরিতে রেখে দেয়। Context যত লম্বা, KV cache তত বড় — তাই <code>num_ctx</code> বাড়ালে RAM বাড়ে। <b>Prefill</b> দ্রুত (হাজার token/সেকেন্ড), <b>decode</b> ধীর (≈২০ token/সেকেন্ড, কারণ একটা একটা করে) — এজন্যই প্রথম শব্দ আসে দ্রুত, পুরো উত্তরে সময় লাগে।</p>
+
+<h2>২.৫ Generation setting — কোন নব কী করে</h2>
+<table>
+  <tr><th>Setting</th><th>কী করে</th><th>আমাদের মান ও কারণ</th></tr>
+  <tr><td>temperature</td><td>বাছাইয়ে এলোমেলোতা। 0 = সবসময় সবচেয়ে সম্ভাব্য token; বেশি = সৃজনশীল কিন্তু অনিশ্চিত</td><td><b>0</b> — একই প্রশ্নে একই উত্তর, evaluation তুলনাযোগ্য</td></tr>
+  <tr><td>top_k / top_p</td><td>শুধু সবচেয়ে সম্ভাব্য k টি, বা মোট সম্ভাবনা p পর্যন্ত token থেকে বাছাই</td><td>temperature 0-এ কার্যত প্রভাব নেই</td></tr>
+  <tr><td>presence_penalty / repeat_penalty</td><td>আগে আসা token আবার বলায় শাস্তি</td><td><b>0</b> — না হলে "Sunday"-কে "Monday" বানিয়েছিল</td></tr>
+  <tr><td>num_ctx</td><td>Context window — একবারে কত token দেখবে</td><td><b>8192</b> — prompt ১–৪ হাজার token</td></tr>
+  <tr><td>think</td><td>Hybrid মডেলে উত্তরের আগে লুকানো reasoning</td><td><b>False</b> — তথ্য prompt-এই আছে, শুধু দেরি বাড়ায়</td></tr>
+  <tr><td>format</td><td>উত্তরকে JSON schema-য় বাধ্য করা (structured output)</td><td>শুধু judge-এ</td></tr>
+  <tr><td>tools</td><td>মডেলকে function-এর বিবরণ দেখানো</td><td>শুধু routing ধাপে</td></tr>
+</table>
+
+<h2>২.৬ Chat format ও role — এবং মডেলের কোনো স্মৃতি নেই</h2>
+<pre class="code">messages = [
+    {"role": "system",    "content": "You are the Nodi Tech assistant. Rules: ..."},  # নিয়ম
+    {"role": "user",      "content": "How many days of annual leave do I get?"},      # আগের প্রশ্ন
+    {"role": "assistant", "content": "You get 18 days ... [employee_handbook_v3.md]"}, # আগের উত্তর
+    {"role": "user",      "content": "<documents>...</documents> Question: Can I carry some forward?"},
+]</pre>
+<div class="box warn"><b class="label">সবচেয়ে গুরুত্বপূর্ণ একটি সত্য: LLM stateless</b><p>মডেল আগের কথোপকথন মনে রাখে না। প্রতিটি call সম্পূর্ণ নতুন। "Memory" আসলে আমাদের code-এর কাজ: আগের প্রশ্ন-উত্তরগুলো প্রতিবার <code>messages</code>-এ আবার পাঠাই (শেষ ৬ turn)। তাই history যত লম্বা, prompt তত বড় — এজন্যই সীমা।</p></div>
+
+<h2>২.৭ LLM-এর সীমাবদ্ধতা এবং আমাদের সমাধান</h2>
+<table>
+  <tr><th>সীমাবদ্ধতা</th><th>ফল</th><th>এই প্রজেক্টে সমাধান</th></tr>
+  <tr><td>কোম্পানির ভেতরের তথ্য জানে না</td><td>ভুল বা বানানো উত্তর</td><td>RAG — ডকুমেন্ট খুঁজে prompt-এ দেওয়া</td></tr>
+  <tr><td>Knowledge cutoff (training-এর পরের খবর নেই)</td><td>পুরনো তথ্য</td><td>RAG — ডকুমেন্ট বদলালে শুধু index আবার বানানো</td></tr>
+  <tr><td>Hallucination</td><td>আত্মবিশ্বাসী ভুল</td><td>"শুধু ডকুমেন্ট থেকে" নিয়ম, citation, "I don't know"</td></tr>
+  <tr><td>Context window সীমিত</td><td>সব ডকুমেন্ট একসাথে দেওয়া যায় না</td><td>Chunk + retrieval: শুধু সেরা ৫টি chunk</td></tr>
+  <tr><td>Stateless</td><td>আগের কথা ভুলে যায়</td><td>ChatSession — শেষ ৬ turn আবার পাঠানো</td></tr>
+  <tr><td>হিসাব ও বহু-শর্তের নিয়মে দুর্বল</td><td>"ঠিক 25,000-এ CFO" জাতীয় ভুল</td><td>Tool calling — নিয়ম code-এ</td></tr>
+  <tr><td>লেখার ভেতরের নির্দেশে প্রভাবিত হয়</td><td>Prompt injection</td><td>Guardrail নিয়ম, tag, reminder</td></tr>
+</table>
+
+<h2>২.৮ মডেল চালানোর পরিবেশ (runtime)</h2>
+<p>মডেল আসলে একটি বড় ফাইল (GGUF format) — weight ও tokenizer-সহ, থাকে <code>~/.ollama/models</code>-এ। <b>Ollama</b> সেই ফাইল RAM/GPU-তে লোড করে, llama.cpp দিয়ে Apple GPU-তে (Metal) হিসাব চালায়, এবং <code>localhost:11434</code>-এ API দেয়। আমাদের Python code শুধু HTTP দিয়ে প্রশ্ন পাঠায় আর token ফেরত পায়। ৫ মিনিট ব্যবহার না হলে Ollama মডেল RAM থেকে নামিয়ে দেয় (keep-alive)।</p>
+
+<h2>২.৯ Chat model বনাম Embedding model</h2>
+<table>
+  <tr><th></th><th>Chat model (qwen3.5)</th><th>Embedding model (bge-m3)</th></tr>
+  <tr><td>Input</td><td>messages</td><td>যেকোনো লেখা</td></tr>
+  <tr><td>Output</td><td>নতুন লেখা (token-এর পর token)</td><td>একটি vector (1024টি সংখ্যা), লেখা নয়</td></tr>
+  <tr><td>কাজ</td><td>উত্তর লেখা, rewrite, tool ডাকা, judge</td><td>অর্থের "ঠিকানা" বানানো, যাতে একই অর্থের লেখা খোঁজা যায়</td></tr>
+  <tr><td>গতি</td><td>ধীর (প্রতি token আলাদা)</td><td>দ্রুত (একবারে পুরো vector)</td></tr>
+</table>
+
+<h2>২.১০ RAG = Retrieval-Augmented Generation</h2>
+<ol>
+  <li><b>Retrieval (খোঁজা):</b> প্রশ্নের সাথে সবচেয়ে প্রাসঙ্গিক ডকুমেন্টের টুকরো (chunk) খুঁজে বের করা।</li>
+  <li><b>Augmentation (যোগ করা):</b> সেই chunk-গুলো prompt-এ প্রশ্নের সাথে জুড়ে দেওয়া।</li>
+  <li><b>Generation (উত্তর তৈরি):</b> LLM শুধু ওই chunk পড়ে উত্তর লেখে এবং কোন ফাইল থেকে নিয়েছে তা cite করে।</li>
+</ol>
+<p>সহজ উপমা: <b>খোলা বই পরীক্ষা</b>। মুখস্থ (training) থেকে উত্তর না দিয়ে, ছাত্র আগে বই থেকে ঠিক পাতাটা খুঁজে বের করে (retrieval), পাতাটা সামনে রাখে (augmentation), তারপর নিজের ভাষায় উত্তর লেখে ও পাতা নম্বর উল্লেখ করে (generation + citation)। ফলে উত্তর <b>যাচাইযোগ্য</b>, <b>হালনাগাদ রাখা সহজ</b> (ডকুমেন্ট বদলালে শুধু index আবার বানালেই হয়), এবং বইয়ে না থাকলে সৎভাবে "I don't know" বলা যায়।</p>
+
+<h2>২.১১ মূল শব্দগুলো</h2>
+<table>
+  <tr><th>শব্দ</th><th>সহজ ব্যাখ্যা</th></tr>
+  <tr><td>Chunk</td><td>ডকুমেন্টের ছোট একটি অংশ (আমাদের ক্ষেত্রে একটি section)। পুরো ডকুমেন্ট না খুঁজে chunk খোঁজা হয়, যাতে ঠিক প্রাসঙ্গিক অংশটুকুই prompt-এ যায়।</td></tr>
+  <tr><td>Embedding</td><td>লেখাকে সংখ্যার তালিকায় (vector) রূপান্তর। একই অর্থের লেখার vector কাছাকাছি হয়।</td></tr>
+  <tr><td>Vector database</td><td>Vector জমা রাখে এবং "এই vector-এর সবচেয়ে কাছের কোনগুলো?" দ্রুত বের করে। আমরা Qdrant ব্যবহার করেছি।</td></tr>
+  <tr><td>Cosine similarity</td><td>দুটি vector-এর দিক কতটা মিলে তার মাপ (−1 থেকে 1)। বেশি মানে অর্থে বেশি মিল।</td></tr>
+  <tr><td>BM25</td><td>Keyword search। যে শব্দ প্রশ্নে আছে এবং কম ডকুমেন্টে আছে, সেই শব্দ মিললে বেশি নম্বর।</td></tr>
+  <tr><td>Hybrid search</td><td>Vector search + keyword search একসাথে, যাতে অর্থ ও হুবহু শব্দ — দুটোই ধরা পড়ে।</td></tr>
+  <tr><td>RRF</td><td>Reciprocal Rank Fusion — দুটি ranked তালিকাকে শুধু rank দেখে একত্র করার পদ্ধতি।</td></tr>
+  <tr><td>Reranker</td><td>Cross-encoder মডেল, প্রশ্ন ও chunk একসাথে পড়ে আরও নিখুঁত প্রাসঙ্গিকতা নম্বর দেয়।</td></tr>
+  <tr><td>Prompt</td><td>LLM-কে পাঠানো পুরো লেখা: system rules + আগের কথোপকথন + chunk + প্রশ্ন।</td></tr>
+  <tr><td>Context window (num_ctx)</td><td>একবারে মডেল কতগুলো token দেখতে পারে। আমরা 8192 দিয়েছি।</td></tr>
+  <tr><td>Quantization</td><td>মডেলের weight কম bit-এ (যেমন 4-bit) রেখে আকার ও RAM কমানো।</td></tr>
+  <tr><td>Inference</td><td>Train করা মডেল দিয়ে উত্তর তৈরি করা (শেখানো নয়)।</td></tr>
+</table>
+
+<h1>৩. আর্কিটেকচার — পুরো সিস্টেম এক নজরে</h1>
+<p>সিস্টেমের দুটি অংশ: <b>Indexing</b> (একবার চলে, ডকুমেন্ট থেকে search index বানায়) এবং <b>Chat</b> (প্রতিটি প্রশ্নে চলে)।</p>
+<pre class="diagram">INDEXING  (scripts/ingest.py — একবার)
+data/ ─► parse ─────► chunk (section) ─► context line ─► embed (bge-m3) ─► Qdrant
+         parsing.py    chunking.py                         llm.py            indexing.py
+
+CHAT  (rag/api.py → rag/chat.py — প্রতিটি প্রশ্নে)
+প্রশ্ন ─► follow-up হলে standalone প্রশ্নে rewrite (প্রথম প্রশ্নে বাদ)
+      ─► vector search (top 20) ┐
+      ─► BM25 search   (top 20) ┴► RRF দিয়ে fuse ─► reranker ─► বর্তমান ডকুমেন্ট আগে ─► top 5
+      ─► প্রশ্নে সংখ্যা থাকলে: tool routing (calculate_expense_approval লাগবে কি?)
+      ─► prompt = system rules + শেষ ৬ turn + chunk (tag-এ ঘেরা) + reminder + প্রশ্ন (+ tool ফলাফল)
+      ─► Qwen streaming উত্তর লেখে [source] citation সহ ─► NDJSON stream ─► client</pre>
+
+<h2>৩.১ উপমা: একটি স্মার্ট লাইব্রেরি</h2>
+<p>পুরো সিস্টেমকে একটি লাইব্রেরি ভাবুন। <b>ডকুমেন্ট</b> = বই। <b>Parser</b> = বইয়ের পাতা পড়ে পরিষ্কার লেখায় তোলা। <b>Chunker</b> = প্রতিটি অধ্যায় আলাদা কার্ডে লেখা, কার্ডের মাথায় বইয়ের নাম ও অধ্যায়। <b>Embedding + Vector DB</b> = "অর্থ অনুযায়ী" সাজানো ক্যাটালগ। <b>BM25</b> = বইয়ের পেছনের শব্দ-সূচি (index)। <b>Reranker</b> = একজন বিশেষজ্ঞ, যিনি বাছাই করা ২০টি কার্ড মন দিয়ে পড়ে সেরা ৫টি দেন। <b>LLM</b> = লেখক, যিনি শুধু ওই ৫টি কার্ড দেখে উত্তর লেখেন। <b>Prompt</b> = লেখকের হাতে দেওয়া নির্দেশপত্র। <b>Server</b> = লাইব্রেরির কাউন্টার, যেখানে প্রশ্ন জমা পড়ে ও উত্তর ফেরত যায়।</p>
+
+<h2>৩.২ প্রতিটি component-এর দায়িত্ব</h2>
+<table>
+  <tr><th style="width:17%">Component</th><th style="width:28%">দায়িত্ব</th><th style="width:27%">কেন দরকার (না থাকলে কী হতো)</th><th style="width:28%">এই প্রজেক্টে কীভাবে</th></tr>
+  <tr><td><b>Config</b></td><td>সব setting এক জায়গায় রাখা</td><td>মডেল বদলাতে code ঘাঁটতে হতো</td><td><code>.env</code> + <code>rag/config.py</code></td></tr>
+  <tr><td><b>Data files</b></td><td>জ্ঞানের একমাত্র উৎস</td><td>উত্তর দেওয়ার কিছুই থাকত না</td><td><code>data/</code> — ১১টি .md, ১টি .pdf</td></tr>
+  <tr><td><b>Parser</b></td><td>যেকোনো ফরম্যাটকে একই পরিষ্কার লেখায় (Markdown) আনা</td><td>PDF-এর table এলোমেলো হতো, প্রতিটি ফরম্যাটের জন্য আলাদা logic লাগত</td><td><code>parsing.py</code>, pdfplumber</td></tr>
+  <tr><td><b>Chunker</b></td><td>ডকুমেন্টকে বিষয়ভিত্তিক টুকরো করা ও context line জোড়া</td><td>পুরো ডকুমেন্ট prompt-এ দিলে context ভরে যেত, খোঁজা নিখুঁত হতো না</td><td><code>chunking.py</code> — section ধরে, ৫০টি chunk</td></tr>
+  <tr><td><b>Embedding model</b></td><td>লেখাকে অর্থের vector-এ রূপান্তর</td><td>অর্থ দিয়ে খোঁজা যেত না ("ছুটি" ≈ "leave")</td><td>bge-m3, Ollama-র মাধ্যমে</td></tr>
+  <tr><td><b>Vector DB</b></td><td>Vector জমা রাখা ও কাছেরগুলো দ্রুত খোঁজা</td><td>প্রতিবার সব vector হাতে তুলনা করতে হতো</td><td>Qdrant local mode, <code>storage/qdrant</code></td></tr>
+  <tr><td><b>Keyword index</b></td><td>হুবহু শব্দ ও code দিয়ে খোঁজা</td><td>ND-1042-এর মতো code হারিয়ে যেত</td><td>BM25 + নিজস্ব tokenizer</td></tr>
+  <tr><td><b>Fusion</b></td><td>দুই খোঁজার ফল একত্র করা</td><td>কোনটা বিশ্বাস করব, ঠিক করা যেত না</td><td>RRF, k = 60</td></tr>
+  <tr><td><b>Reranker</b></td><td>Candidate-দের নিখুঁতভাবে নতুন ক্রমে সাজানো</td><td>ভুল chunk প্রথমে আসত (Hit@1 28 থেকে 35)</td><td>bge-reranker-v2-m3, MPS</td></tr>
+  <tr><td><b>Version rule</b></td><td>বর্তমান ডকুমেন্টকে পুরনোর আগে রাখা</td><td>"15 দিন" উত্তর আসতে পারত</td><td><code>prefer_current()</code></td></tr>
+  <tr><td><b>Query rewriter</b></td><td>Follow-up প্রশ্নকে স্বয়ংসম্পূর্ণ করা</td><td>"And sick leave?" দিয়ে কিছু খুঁজে পাওয়া যেত না</td><td>LLM + few-shot prompt</td></tr>
+  <tr><td><b>Memory</b></td><td>কথোপকথনের শেষ ৬ turn রাখা</td><td>LLM stateless — আগের কথা ভুলে যেত</td><td><code>ChatSession</code> (deque)</td></tr>
+  <tr><td><b>Prompt builder</b></td><td>নিয়ম + history + chunk + প্রশ্ন সাজানো</td><td>মডেল নিয়ম, citation, injection — কিছুই জানত না</td><td><code>prompts.py</code></td></tr>
+  <tr><td><b>LLM</b></td><td>প্রশ্ন বুঝে ডকুমেন্ট থেকে উত্তর লেখা</td><td>শুধু chunk-এর তালিকা দেখানো যেত, উত্তর নয়</td><td>qwen3.5:4b-q4_K_M</td></tr>
+  <tr><td><b>LLM runtime</b></td><td>মডেল লোড করে GPU-তে চালানো, API দেওয়া</td><td>মডেল ফাইল নিজে চলতে পারে না</td><td>Ollama (llama.cpp, Metal)</td></tr>
+  <tr><td><b>Tool</b></td><td>নির্দিষ্ট হিসাব নির্ভুলভাবে code-এ করা</td><td>মডেল বহু-শর্তের হিসাবে ভুল করত</td><td><code>tools.py</code> + routing</td></tr>
+  <tr><td><b>Chat engine</b></td><td>সব ধাপ ঠিক ক্রমে চালানো (orchestrator)</td><td>প্রতিটি অংশ আলাদা পড়ে থাকত</td><td><code>ChatEngine.ask()</code></td></tr>
+  <tr><td><b>API server</b></td><td>নেটওয়ার্কে প্রশ্ন নেওয়া, যাচাই করা, উত্তর stream করা, session আলাদা রাখা</td><td>শুধু terminal-এ script চালিয়ে ব্যবহার করা যেত</td><td>FastAPI + uvicorn, <code>api.py</code></td></tr>
+  <tr><td><b>Client</b></td><td>ইউজারের প্রশ্ন পাঠানো ও উত্তর দেখানো</td><td>—</td><td><code>curl</code>, browser</td></tr>
+  <tr><td><b>Evaluation</b></td><td>সফলতার হার মাপা</td><td>উন্নতি হলো না অবনতি — অনুমানে চলতে হতো</td><td><code>scripts/evaluate.py</code> ইত্যাদি</td></tr>
+  <tr><td><b>Tests</b></td><td>প্রতিটি অংশ ঠিক কাজ করছে কি না স্বয়ংক্রিয় যাচাই</td><td>এক জায়গা বদলাতে অন্য জায়গা ভাঙলে টের পেতাম না</td><td>pytest, ৫০টি test</td></tr>
+</table>
+<div class="box why"><b class="label">একটি নিয়ম মনে রাখুন</b><p>প্রতিটি component-এর <b>একটিই দায়িত্ব</b>, এবং প্রতিটি আলাদাভাবে মাপা ও বদলানো যায়। যেমন embedding মডেল বদলালে শুধু indexing ও retrieval-এর score দেখলেই হয়; LLM বদলালে retrieval অপরিবর্তিত থাকে। এজন্যই সমস্যা হলে ঠিক কোন অংশে, তা খুঁজে পাওয়া সহজ।</p></div>
+
+<h2>৩.৩ ফোল্ডার কাঠামো</h2>
+<pre class="diagram">office_project/
+├── data/                  ← ১২টি অফিস ডকুমেন্ট (kit থেকে)
+├── eval/                  ← eval_questions.csv (৪০ প্রশ্ন), conversation_tests.json, results/
+├── rag/                   ← মূল code (Python package)
+│   ├── config.py          ← path ও setting (.env থেকে)
+│   ├── parsing.py         ← Markdown ও PDF পড়া
+│   ├── chunking.py        ← section অনুযায়ী chunk
+│   ├── llm.py             ← Ollama-র সাথে কথা (chat, stream, embed)
+│   ├── indexing.py        ← Qdrant-এ vector রাখা
+│   ├── reranker.py        ← cross-encoder reranker
+│   ├── retrieval.py       ← vector, BM25, RRF, rerank
+│   ├── prompts.py         ← system rules, document block, rewrite prompt
+│   ├── chat.py            ← memory, rewrite, tool routing, উত্তর
+│   ├── tools.py           ← calculate_expense_approval
+│   ├── evaluation.py      ← metric, guardrail check, LLM judge
+│   └── api.py             ← FastAPI server
+├── scripts/               ← ingest, search, eval_* , evaluate
+├── tests/                 ← pytest (50টি test)
+├── storage/qdrant/        ← vector index (git-এ যায় না)
+├── .env / .env.example    ← setting
+├── requirements.txt       ← Python package (version pin করা)
+└── pyproject.toml         ← pytest setting</pre>

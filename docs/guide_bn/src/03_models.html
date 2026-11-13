@@ -1,0 +1,86 @@
+<h1>৬. মডেল নির্বাচন — কোনটি, কেন, এবং কেন বদলালাম</h1>
+<p>এই প্রজেক্টে তিনটি মডেল কাজ করে, প্রতিটির কাজ আলাদা:</p>
+<table>
+  <tr><th>ভূমিকা</th><th>মডেল</th><th>কোথায় চলে</th><th>কাজ</th></tr>
+  <tr><td>LLM (উত্তর লেখে)</td><td>qwen3.5:4b-q4_K_M</td><td>Ollama (GPU)</td><td>প্রশ্ন rewrite, উত্তর লেখা, tool ডাকা, judge হিসেবে grading</td></tr>
+  <tr><td>Embedding</td><td>bge-m3</td><td>Ollama (GPU)</td><td>লেখা → 1024-সংখ্যার vector</td></tr>
+  <tr><td>Reranker</td><td>BAAI/bge-reranker-v2-m3</td><td>PyTorch, MPS (GPU)</td><td>প্রশ্ন + chunk একসাথে পড়ে প্রাসঙ্গিকতা নম্বর</td></tr>
+</table>
+
+<h2>৬.১ কেন Qwen?</h2>
+<ul>
+  <li>Brief-এ প্রস্তাবিত stack: "Qwen via Ollama"।</li>
+  <li>বহুভাষিক — বাংলা বোঝে ও লিখতে পারে।</li>
+  <li>নির্দেশ মানায় (instruction following) ভালো, ছোট আকারে (3B–8B) পাওয়া যায়, Ollama-তে সরাসরি আছে।</li>
+  <li>Function calling (tool) সমর্থন করে।</li>
+</ul>
+
+<h2>৬.২ Quantization: Q4_K_M কেন</h2>
+<p>মূল মডেলের প্রতিটি weight 16-bit সংখ্যা। <b>Q4_K_M</b>-এ সেগুলো প্রায় 4-bit-এ রাখা হয়, ফলে আকার প্রায় চার ভাগের এক ভাগ। "K" মানে k-quant পদ্ধতি (ছোট ছোট block-এ আলাদা scale), "M" মানে medium — গুরুত্বপূর্ণ কিছু layer একটু বেশি bit পায়। মানের ক্ষতি সামান্য, কিন্তু RAM ও গতিতে বিরাট লাভ। Q4_K_M হলো আকার ও মানের সবচেয়ে প্রচলিত ভারসাম্য।</p>
+<div class="box warn">
+  <b class="label">শুধু weight নয়</b>
+  <p>RAM লাগে weight + <b>KV cache</b>-এর জন্য। KV cache হলো prompt-এর প্রতিটি token-এর জন্য মডেলের জমা রাখা হিসাব; context যত লম্বা, cache তত বড়। তাই <code>num_ctx</code> 8192 রেখেছি (আমাদের prompt ≈ 1–4 হাজার token), আর q8_0 KV cache ও flash attention দিয়ে মেমরি কমিয়েছি।</p>
+</div>
+
+<h2>৬.৩ প্রথম মডেল: qwen3:4b-instruct-2507-q4_K_M</h2>
+<p>শুরুতে এটি নিয়েছিলাম (2.5 GB)। এটি "instruct" মডেল — সরাসরি উত্তর দেয়, আলাদা "thinking" ধাপ নেই, তাই দ্রুত। পরিকল্পনা ছিল: eval-এ 85%-এর নিচে এলে তবেই বড়/নতুন মডেলে যাব।</p>
+<p><b>ফলাফল:</b> Retrieval 100%, guardrail ঠিক, কিন্তু manual review-এ উত্তর সঠিক <b>82.5%</b> — target 85%-এর নিচে। ভুলগুলোর ধরন ছিল "শর্ত বাদ দেওয়া":</p>
+<ul>
+  <li>Q23: hotel limit বলেছে, কিন্তু "team lead-এর pre-approval লাগবে" বাদ।</li>
+  <li>Q25: remote day বলেছে, কিন্তু "probation-এর পরে" বাদ।</li>
+  <li>Q33 (বাংলা): ডকুমেন্টের header হুবহু কপি করেছে, অতিথির দাম বাদ।</li>
+  <li>Q28: BDT 30,000-এর claim-এ শুধু CFO বলেছে, team lead বাদ।</li>
+</ul>
+
+<h2>৬.৪ নতুন মডেল: qwen3.5:4b-q4_K_M — A/B পরীক্ষা</h2>
+<p>নতুন মডেল (3.3 GB) নামানোর আগে disk দেখেছি (13 GB খালি)। তারপর <b>ন্যায্য তুলনা (A/B test)</b>:</p>
+<ol>
+  <li>একই ৪০টি প্রশ্ন, একই retrieval — নতুন মডেল দিয়ে নতুন উত্তর।</li>
+  <li>পুরনো মডেলের সংরক্ষিত উত্তরগুলোকে <b>একই judge</b> (qwen3.5) দিয়ে আবার grade করা (<code>--rejudge</code>)। নিজের উত্তর নিজে grade করলে আমরা উত্তরের মান নয়, judge-এর পার্থক্য মাপতাম।</li>
+  <li>দুটোর সব "অসম্পূর্ণ" উত্তর হাতে পড়ে দেখা।</li>
+</ol>
+<pre class="code">.venv/bin/python -m scripts.evaluate --model qwen3.5:4b-q4_K_M --out eval/results/qwen35.csv
+.venv/bin/python -m scripts.evaluate --rejudge eval/results/latest.csv \
+    --judge-model qwen3.5:4b-q4_K_M --out eval/results/qwen3_rejudged.csv</pre>
+
+<h2>৬.৫ পরীক্ষায় দুটি লুকানো ফাঁদ ধরা পড়ল</h2>
+<div class="box warn">
+  <b class="label">ফাঁদ ১: Thinking mode</b>
+  <p>qwen3.5 একটি "hybrid reasoning" মডেল — default-এ উত্তরের আগে লুকানো reasoning লেখে, এতে প্রতি প্রশ্নে কয়েক সেকেন্ড বাড়ে। RAG-এ তথ্য prompt-এই থাকে, তাই আমরা <code>think=False</code> দিয়েছি (<code>ollama show</code>-এ capability "thinking" থাকলে)।</p>
+</div>
+<div class="box warn">
+  <b class="label">ফাঁদ ২: presence_penalty 1.5 → ভুল তথ্য</b>
+  <p>প্রথম run-এ মডেল বলল অফিস "Monday through Thursday" — অথচ ডকুমেন্টে "Sunday to Thursday"! কারণ খুঁজে পেলাম <code>ollama show --parameters</code>-এ: মডেলের default <b>presence_penalty 1.5</b>, যেটি আগে ব্যবহৃত শব্দ আবার বলতে শাস্তি দেয়। গল্প লেখায় এটা ভালো, কিন্তু RAG-এ ডকুমেন্টের হুবহু শব্দ বলাই লক্ষ্য। একই প্রশ্ন penalty 0 দিয়ে চালাতেই সঠিক উত্তর এল। তাই code-এ স্পষ্টভাবে <code>presence_penalty: 0</code> দিয়েছি।</p>
+</div>
+<pre class="code"># rag/llm.py
+CHAT_OPTIONS = {"temperature": 0, "num_ctx": config.NUM_CTX, "presence_penalty": 0}
+
+@functools.cache
+def _think(model: str) -> bool | None:
+    return False if "thinking" in (client.show(model).capabilities or []) else None</pre>
+
+<h2>৬.৬ চূড়ান্ত তুলনা ও সিদ্ধান্ত</h2>
+<table>
+  <tr><th></th><th>qwen3 (পুরনো)</th><th>qwen3.5 (নতুন)</th></tr>
+  <tr><td>একই judge-এ সঠিক</td><td>34/40</td><td>35/40</td></tr>
+  <tr><td>Manual review-এ সঠিক</td><td>33/40 = 82.5%</td><td><b>37/40 = 92.5%</b> (tool যোগের পর 38/40 = 95%)</td></tr>
+  <tr><td>Guardrail</td><td>11/11</td><td>11/11</td></tr>
+  <tr><td>প্রতি উত্তরে সময়</td><td>≈ 7 সেকেন্ড</td><td>≈ 9–10 সেকেন্ড</td></tr>
+  <tr><td>Disk</td><td>2.5 GB</td><td>3.3 GB</td></tr>
+</table>
+<div class="box ok">
+  <b class="label">কেন নতুন মডেল রাখলাম এবং পুরনোটি মুছলাম</b>
+  <p>Judge-এর ১ নম্বরের পার্থক্য judge-এর নিজস্ব অনিশ্চয়তার (±2) মধ্যে, তাই সিদ্ধান্ত নিয়েছি উত্তর হাতে পড়ে: qwen3.5 সেই শর্তগুলো যোগ করে যেগুলো qwen3 বাদ দিত (pre-approval, after probation, অতিথির দাম)। খরচ: +0.8 GB disk, প্রতি উত্তরে ১–২ সেকেন্ড বেশি। নির্দেশ ছিল "একাধিক মডেল রাখবেন না, disk সীমিত" — তাই বিজয়ী ঠিক হওয়ার পর <code>ollama rm qwen3:4b-instruct-2507-q4_K_M</code> দিয়ে পুরনোটি মুছে 2.5 GB খালি করেছি, এবং <code>.env</code>-এ <code>LLM_MODEL</code> বদলেছি।</p>
+</div>
+
+<h2>৬.৭ Embedding: bge-m3 বনাম nomic-embed-text</h2>
+<p>Brief বলেছিল দুটো তুলনা করতে। M2-তে দুটো দিয়েই index বানিয়ে retrieval মেপেছি:</p>
+<table>
+  <tr><th>মডেল</th><th>Hit@5</th><th>MRR</th><th>মন্তব্য</th></tr>
+  <tr><td><b>bge-m3</b></td><td>36/36</td><td>0.91</td><td>বহুভাষিক; ইংরেজি প্রশ্নে বাংলা ডকুমেন্ট খুঁজে পায়</td></tr>
+  <tr><td>nomic-embed-text</td><td>35/36</td><td>0.89</td><td>Q34 (ইংরেজি প্রশ্ন → বাংলা ডকুমেন্ট) মিস করে</td></tr>
+</table>
+<p>তাই bge-m3 রেখেছি এবং nomic মুছে দিয়েছি। লক্ষ্য করুন: nomic-এর জন্য task prefix (<code>search_query:</code> / <code>search_document:</code>) লাগে — না দিলে মান কমে; bge-m3-এ লাগে না। প্রতিটি embedding মডেলের জন্য Qdrant-এ আলাদা collection, কারণ ভিন্ন মডেলের vector তুলনীয় নয়।</p>
+
+<h2>৬.৮ Reranker: bge-reranker-v2-m3</h2>
+<p>বহুভাষিক cross-encoder। Apple GPU-তে (MPS) <b>fp16</b> (half precision)-এ চালাই, এতে RAM 2.3 → ≈1.1 GB। <code>max_length=512</code> token, প্রতি প্রশ্নে top 20 candidate rescore করে (≈1.5 সেকেন্ড)।</p>

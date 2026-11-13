@@ -1,0 +1,198 @@
+<h1>৭. ধাপে ধাপে কোড — Config থেকে Server</h1>
+<p>এই অধ্যায়ে প্রতিটি ফাইল যে ক্রমে বানিয়েছি সেই ক্রমে দেখানো হলো। Code সংক্ষেপিত, কিন্তু মূল লাইনগুলো হুবহু প্রজেক্টের। প্রতিটি ধাপ শেষে চালিয়ে দেখা ও commit করা হয়েছে।</p>
+
+<h2>৭.১ rag/config.py — সব setting এক জায়গায়</h2>
+<pre class="code">import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DATA_DIR = PROJECT_ROOT / "data"
+EVAL_DIR = PROJECT_ROOT / "eval"
+STORAGE_DIR = PROJECT_ROOT / "storage"
+
+load_dotenv(PROJECT_ROOT / ".env")          # .env-এর মানগুলো environment-এ তোলে
+
+OLLAMA_HOST = os.getenv("OLLAMA_HOST", "http://localhost:11434")
+LLM_MODEL = os.getenv("LLM_MODEL", "qwen3.5:4b-q4_K_M")
+EMBED_MODEL = os.getenv("EMBED_MODEL", "bge-m3")
+RERANK_MODEL = os.getenv("RERANK_MODEL", "BAAI/bge-reranker-v2-m3")
+NUM_CTX = int(os.getenv("NUM_CTX", "8192"))</pre>
+<p><b>কেন:</b> মডেলের নাম বা path code-এ ছড়িয়ে না রেখে এক জায়গায় রাখলে বদলানো সহজ। <code>os.getenv(নাম, default)</code> — <code>.env</code>-এ না থাকলে default মান।</p>
+
+<h2>৭.২ M1: rag/parsing.py — ডকুমেন্ট পড়া</h2>
+<p>লক্ষ্য: Markdown ও PDF দুটোকেই একই রূপে (Markdown লেখা) আনা।</p>
+<pre class="code">SUPERSEDED_MARKER = re.compile(r"STATUS:\s*SUPERSEDED", re.IGNORECASE)
+
+@dataclass(frozen=True)
+class Document:
+    source: str      # ফাইলের নাম — উত্তরে এটাই cite হয়
+    title: str
+    text: str        # Markdown
+    superseded: bool
+
+def load_documents(data_dir: Path) -> list[Document]:
+    docs = []
+    for path in sorted(data_dir.iterdir()):
+        if path.suffix == ".md":
+            text = path.read_text(encoding="utf-8-sig")   # BOM থাকলে বাদ দেয়
+        elif path.suffix == ".pdf":
+            text = pdf_to_markdown(path)
+        else:
+            continue
+        docs.append(Document(source=path.name, title=_title(text, fallback=path.stem),
+                             text=text, superseded=bool(SUPERSEDED_MARKER.search(text))))
+    return docs</pre>
+<h3>PDF-এর table সমস্যা ও সমাধান</h3>
+<p>সাধারণভাবে PDF থেকে text বের করলে table-এর লেখা কলাম ধরে এলোমেলো হয়ে যায় (যেমন "BDT 6,000 per" এক লাইনে, "night" অন্য লাইনে)। সমাধান: pdfplumber দিয়ে আগে <b>table খুঁজে</b> cell ধরে Markdown table বানানো, তারপর table-এর বাইরের লেখা আলাদা পড়া। আর heading চেনা হয় <b>font size</b> দেখে: সবচেয়ে বেশি ব্যবহৃত size = সাধারণ লেখা; তার 1.4 গুণ বা বেশি = <code>#</code>, 1.1 গুণ বা বেশি = <code>##</code>।</p>
+<pre class="code">def pdf_to_markdown(path: Path) -> str:
+    blocks = []  # (page, উপর থেকে অবস্থান, markdown)
+    with pdfplumber.open(path) as pdf:
+        for page in pdf.pages:
+            text_area = page
+            for table in page.find_tables():
+                blocks.append((page.page_number, table.bbox[1], _table_to_markdown(table.extract())))
+                text_area = text_area.outside_bbox(table.bbox)     # table-এর বাইরের অংশ
+            for top, markdown in _lines_to_markdown(text_area.extract_text_lines()):
+                blocks.append((page.page_number, top, markdown))
+    blocks.sort(key=lambda block: (block[0], block[1]))           # পাতার ক্রমে সাজানো
+    return "\n\n".join(markdown for _, _, markdown in blocks) + "\n"</pre>
+<p>ফলাফল: PDF-এর limit table এভাবে আসে — <code>| Hotel outside Dhaka | BDT 6,000 per night | Pre-approval from team lead required |</code>। এখন প্রতিটি সারি অটুট।</p>
+
+<h2>৭.৩ M1: rag/chunking.py — টুকরো করা</h2>
+<p><b>কৌশল: heading (section) ধরে ভাগ।</b> প্রতিটি section একটি বিষয় নিয়ে, তাই একটি chunk = একটি বিষয়। 1500 অক্ষরের (≈400 token) বেশি হলে শুধু ফাঁকা লাইনে (paragraph-এ) ভাগ হয় — তাই কোনো table মাঝখান দিয়ে কাটা পড়ে না।</p>
+<pre class="code">@dataclass(frozen=True)
+class Chunk:
+    chunk_id: str; source: str; title: str
+    section: str        # heading-এর পথ, যেমন "3. Leave > Carry forward"
+    text: str
+    superseded: bool
+
+    @property
+    def context_line(self) -> str:
+        status = " [SUPERSEDED - outdated, kept for record only]" if self.superseded else ""
+        where = f" > {self.section}" if self.section else ""
+        return f"[{self.source}] {self.title}{status}{where}"
+
+    @property
+    def indexed_text(self) -> str:      # এটাই embed ও BM25-এ index হয়
+        return f"{self.context_line}\n{self.text}"</pre>
+<div class="box why">
+  <b class="label">Context line কেন?</b>
+  <p>"18 days per year" — এই chunk একা পড়লে বোঝা যায় না কিসের 18 দিন। Context line যোগ করায় chunk-টি হয়ে যায় <code>[employee_handbook_v3.md] Employee Handbook > 4. Leave > Annual leave</code> + লেখা। এতে search ভালো হয়, আর পুরনো policy-র chunk-এ "SUPERSEDED" লেবেল থাকায় মডেলও বুঝতে পারে কোনটা বাতিল। এটি Brief-এর "contextual retrieval" ধারণার সহজ রূপ।</p>
+</div>
+<p>যাচাই: <code>.venv/bin/python -m scripts.ingest --show</code> → "12 documents -> 50 chunks", প্রতিটি chunk ছাপা হয়, চোখে দেখে নিশ্চিত হওয়া যায় table অটুট আছে।</p>
+
+<h2>৭.৪ rag/llm.py — Ollama-র সাথে কথা</h2>
+<pre class="code">from ollama import Client
+client = Client(host=config.OLLAMA_HOST)
+CHAT_OPTIONS = {"temperature": 0, "num_ctx": config.NUM_CTX, "presence_penalty": 0}
+
+def chat(messages, model=config.LLM_MODEL, format=None) -> str:
+    """format: JSON schema দিলে Ollama উত্তরকে ওই JSON আকারে বাধ্য করে (judge-এ লাগে)"""
+    response = client.chat(model=model, messages=messages, options=CHAT_OPTIONS,
+                           format=format, think=_think(model))
+    return response.message.content
+
+def chat_stream(messages, model=config.LLM_MODEL, tools=None):
+    """উত্তর টুকরো টুকরো (token) করে yield করে — UI-তে সাথে সাথে দেখা যায়"""
+    for part in client.chat(model=model, messages=messages, options=CHAT_OPTIONS,
+                            stream=True, tools=tools, think=_think(model)):
+        if part.message.content:
+            yield part.message.content
+        for call in part.message.tool_calls or []:
+            yield ToolCall(call.function.name, dict(call.function.arguments))
+
+def embed_documents(texts, model=config.EMBED_MODEL) -> list[list[float]]:
+    return client.embed(model=model, input=texts).embeddings     # একসাথে batch
+
+def embed_query(text, model=config.EMBED_MODEL) -> list[float]:
+    return client.embed(model=model, input=text).embeddings[0]</pre>
+<p><b>temperature 0</b> মানে মডেল প্রতিবার সবচেয়ে সম্ভাব্য token বেছে নেয় — একই প্রশ্নে একই উত্তর, যা evaluation-এর জন্য জরুরি। <b>messages</b> হলো role-ভিত্তিক তালিকা: <code>system</code> (নিয়ম), <code>user</code> (প্রশ্ন), <code>assistant</code> (আগের উত্তর), <code>tool</code> (tool-এর ফলাফল)।</p>
+
+<h2>৭.৫ M2: rag/indexing.py ও scripts/ingest.py — Qdrant-এ রাখা</h2>
+<pre class="code">QDRANT_DIR = config.STORAGE_DIR / "qdrant"
+
+def open_store(path=QDRANT_DIR) -> QdrantClient:
+    path.mkdir(parents=True, exist_ok=True)
+    return QdrantClient(path=str(path))            # local mode: আলাদা server লাগে না
+
+def build_vector_index(store, chunks, embed_model=config.EMBED_MODEL):
+    vectors = embed_documents([c.indexed_text for c in chunks], embed_model)
+    name = collection_name(embed_model)             # "bge-m3" → "bge_m3"
+    if store.collection_exists(name):
+        store.delete_collection(name)               # প্রতিবার নতুন করে বানানো
+    store.create_collection(name, vectors_config=models.VectorParams(
+        size=len(vectors[0]), distance=models.Distance.COSINE))
+    store.upsert(name, points=[
+        models.PointStruct(id=i, vector=v, payload=asdict(chunk))   # payload = chunk-এর সব তথ্য
+        for i, (chunk, v) in enumerate(zip(chunks, vectors))])</pre>
+<p><b>Payload</b>-এ chunk-এর পুরো লেখা ও metadata রাখা হয়, তাই search-এর পর আলাদা জায়গা থেকে লেখা আনতে হয় না। Qdrant ডেটা <code>storage/qdrant/</code>-এ (SQLite ফাইল) লেখে।</p>
+<pre class="code">.venv/bin/python -m scripts.ingest
+# 12 documents -> 50 chunks
+# Embedded with bge-m3 into collection 'bge_m3' at .../storage/qdrant in 2.6s
+.venv/bin/python -m scripts.search "What does error ND-1042 mean?" --stage vector</pre>
+
+<h2>৭.৬ M3: rag/retrieval.py — Hybrid search</h2>
+<h3>(ক) Vector search</h3>
+<pre class="code">def vector_search(self, question, k):
+    hits = self.store.query_points(self.collection,
+                                   query=embed_query(question, self.embed_model), limit=k).points
+    return [SearchResult(self.chunks[h.payload["chunk_id"]], h.score) for h in hits]</pre>
+
+<h3>(খ) BM25 ও বিশেষ tokenizer</h3>
+<p>Vector search অর্থ বোঝে, কিন্তু <code>ND-1042</code>-এর মতো code ঝাপসা করে ফেলে। BM25 হুবহু শব্দ খোঁজে। কিন্তু সাধারণ tokenizer দুটি ভুল করত: <code>ND-1042</code>-কে "nd" ও "1042"-এ ভেঙে দিত, আর Python-এর <code>\w</code> বাংলা কার-চিহ্ন (যেমন ি, া) চেনে না বলে বাংলা শব্দ ভেঙে যেত। তাই নিজস্ব tokenizer:</p>
+<pre class="code">_WORD = r"[\wঀ-৿]+"                                   # ইংরেজি + পুরো বাংলা Unicode block
+TOKEN = re.compile(rf"{_WORD}(?:[-.:]{_WORD})*")      # ND-1042, 2.6, ৬:১৫ অটুট থাকে
+STOPWORDS = frozenset("a an and are ... how i ... what when where which who why ...".split())
+
+def tokenize(text: str) -> list[str]:
+    return [t for t in TOKEN.findall(text.lower()) if t not in STOPWORDS]</pre>
+<p>Stopword কেন: ছোট corpus-এ "how do I" শব্দগুলো কম আছে বলে BM25 এদের প্রায় "ND-3005"-এর সমান গুরুত্ব দিচ্ছিল এবং FAQ ডকুমেন্টকে প্রথমে আনছিল।</p>
+
+<h3>(গ) Reciprocal Rank Fusion (RRF)</h3>
+<p>Vector score (0–1) আর BM25 score (যেমন 7.3) এক মাপের নয়, সরাসরি যোগ করা যায় না। RRF শুধু <b>rank</b> ব্যবহার করে: প্রতিটি তালিকায় rank r হলে নম্বর <code>1/(60 + r)</code>; দুই তালিকায় থাকলে যোগ হয়।</p>
+<pre class="code">def reciprocal_rank_fusion(rankings, k=60):
+    scores = defaultdict(float)
+    for ranking in rankings:
+        for rank, item_id in enumerate(ranking, start=1):
+            scores[item_id] += 1 / (k + rank)
+    return sorted(scores.items(), key=lambda item: item[1], reverse=True)</pre>
+<p><b>উদাহরণ:</b> chunk A vector-এ ১ নম্বর, BM25-এ ৩ নম্বর → 1/61 + 1/63 = 0.0323। chunk B শুধু BM25-এ ১ নম্বর → 1/61 = 0.0164। দুই পদ্ধতিই যেটাকে পছন্দ করে, সেটা উপরে ওঠে।</p>
+
+<h3>(ঘ) Reranker (rag/reranker.py)</h3>
+<pre class="code">from rag import config        # আগে config: HF_HUB_OFFLINE যেন Hugging Face import-এর আগে বসে
+import torch
+from sentence_transformers import CrossEncoder
+
+class Reranker:
+    def __init__(self, model_name=config.RERANK_MODEL):
+        on_mps = torch.backends.mps.is_available()          # Apple GPU আছে?
+        self.model = CrossEncoder(model_name, device="mps" if on_mps else "cpu", max_length=512,
+                                  model_kwargs={"dtype": torch.float16} if on_mps else {})
+
+    def score(self, question, texts) -> list[float]:
+        return self.model.predict([(question, t) for t in texts]).tolist()   # 0–1</pre>
+<div class="box why">
+  <b class="label">Bi-encoder বনাম Cross-encoder</b>
+  <p>Embedding মডেল (bi-encoder) প্রশ্ন ও chunk <b>আলাদাভাবে</b> vector করে, তাই দ্রুত — আগে থেকে সব chunk-এর vector রেখে দেওয়া যায়। Cross-encoder প্রশ্ন ও chunk <b>একসাথে</b> পড়ে, তাই অনেক নিখুঁত কিন্তু ধীর। সমাধান: দ্রুত পদ্ধতিতে 20টি candidate, তারপর ধীর-কিন্তু-নিখুঁত পদ্ধতিতে শুধু সেই 20টি সাজানো।</p>
+</div>
+
+<h3>(ঙ) Prefer current — পুরনো policy পিছনে</h3>
+<pre class="code">def prefer_current(results):
+    return sorted(results, key=lambda r: r.chunk.superseded)   # stable sort: False (বর্তমান) আগে</pre>
+<p>কোনো relevance মডেলই বোঝে না কোনটা পুরনো — "15 days" chunk-টি leave প্রশ্নের সাথে "18 days"-এর মতোই মেলে। তাই metadata দিয়ে সহজ নিয়ম: superseded chunk কখনো প্রথমে আসবে না (কিন্তু থাকবে, যাতে উত্তর বলতে পারে "পুরনো নিয়ম বাতিল হয়েছে")।</p>
+
+<h3>(চ) সব একসাথে</h3>
+<pre class="code">def search(self, question, k=5, stage="rerank"):
+    ...
+    if stage == "rerank":
+        return prefer_current(self.rerank(question, self.hybrid_search(question))[:k])</pre>
+<table>
+  <tr><th>Stage</th><th>Hit@1</th><th>Hit@5</th><th>MRR</th><th>সময়/প্রশ্ন</th></tr>
+  <tr><td>vector</td><td>30/36</td><td>36/36</td><td>0.91</td><td>100 ms</td></tr>
+  <tr><td>bm25</td><td>27/36</td><td>35/36</td><td>0.86</td><td>&lt;1 ms</td></tr>
+  <tr><td>hybrid (RRF)</td><td>28/36</td><td>35/36</td><td>0.87</td><td>33 ms</td></tr>
+  <tr><td><b>rerank + prefer_current</b></td><td><b>35/36</b></td><td><b>36/36</b></td><td><b>0.99</b></td><td>≈1.5 s</td></tr>
+</table>
+<p class="muted">শুধু hybrid-এ একটি প্রশ্ন (Q34) হারিয়ে যাচ্ছিল; reranker সেটা ফিরিয়ে এনেছে। প্রতিটি stage আলাদাভাবে মাপা যায় — এজন্য code-এ stage আলাদা রাখা হয়েছে।</p>
