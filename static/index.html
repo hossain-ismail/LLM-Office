@@ -150,6 +150,10 @@
     "ক্যান্টিনে দুপুরের খাবারের দাম কত?",
     "Is the NodiDesk Enterprise plan free?",
   ];
+  const SERVER_HELP = "Can't reach the chatbot server. Start it with: .venv/bin/uvicorn rag.api:app " +
+    "and open the address it prints (for example http://127.0.0.1:8000), not the index.html file.";
+  // fetch() rejects with a TypeError ("Failed to fetch") when no server answers at all.
+  const explain = (error) => error instanceof TypeError ? SERVER_HELP : error.message;
   let sessionId = crypto.randomUUID();
   const $ = (id) => document.getElementById(id);
   const messages = $("messages"), form = $("form"), input = $("input"), send = $("send");
@@ -170,7 +174,9 @@
   async function loadDocuments() {
     const list = $("doc-list");
     try {
-      const documents = await (await fetch("/api/documents")).json();
+      const response = await fetch("/api/documents");
+      if (!response.ok) throw new Error(`The server answered HTTP ${response.status}; restart it to load the latest code.`);
+      const documents = await response.json();
       list.replaceChildren(...documents.map((d) => {
         const item = el("button", "doc-item");
         const title = el("span", "title", d.title);
@@ -179,8 +185,8 @@
         item.addEventListener("click", () => openDocument(d.source));
         return item;
       }));
-    } catch {
-      list.replaceChildren(el("p", "note", "Could not load the documents."));
+    } catch (error) {
+      list.replaceChildren(el("p", "note", `Could not load the documents. ${explain(error)}`));
     }
   }
 
@@ -316,7 +322,7 @@
       if (context) showContext(bubble, question, context);
     } catch (error) {
       bubble.classList.add("error");
-      answerText.textContent = answer + (answer ? "\n\n" : "") + error.message;
+      answerText.textContent = answer + (answer ? "\n\n" : "") + explain(error);
     } finally {
       bubble.classList.remove("pending");
       send.disabled = false;
@@ -330,8 +336,13 @@
     input.focus();
   });
 
-  loadDocuments();
-  showWelcome();
+  if (location.protocol === "file:") {
+    messages.replaceChildren(el("div", "msg bot error", SERVER_HELP));
+    form.querySelector("button").disabled = true;
+  } else {
+    loadDocuments();
+    showWelcome();
+  }
 </script>
 </body>
 </html>
