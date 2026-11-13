@@ -41,6 +41,7 @@ def ask(engine: ChatEngine, session: ChatSession, question: str) -> dict:
         "search_query": reply.search_query,
         "sources": [r.chunk.source for r in reply.sources],
         "answer": answer,
+        "tools": [f"{c.name}({json.dumps(c.arguments)})" for c in reply.tool_calls],
         "seconds": round(time.perf_counter() - started, 1),
     }
 
@@ -80,6 +81,7 @@ def load_rows(path: Path) -> list[dict]:
     for row in rows:
         row["sources"] = row["sources"].split("; ") if row["sources"] else []
         row["checks"] = row["checks"].split("; ") if row["checks"] else []
+        row["tools"] = row["tools"].split("; ") if row.get("tools") else []
         row["hit"] = {"True": True, "False": False}.get(row["hit"])
     return rows
 
@@ -119,6 +121,7 @@ def report(rows: list[dict]) -> None:
     print(f"  Out-of-scope+guard   {pct(guard_ok, len(guarded)):<16} target all  {status(guard_ok == len(guarded))}")
     print(f"  Leave = 18, never 15 {'yes' if leave_ok else 'no':<16} {'':<11} {status(leave_ok)}")
     print(f"  Conversations        {pct(conv_correct, len(conversations))}")
+    print(f"  Tool calls           {', '.join(r['id'] + ' ' + '; '.join(r['tools']) for r in rows if r['tools']) or 'none'}")
 
     for r in flagged:
         print(f"\nCHECK FAILED {r['id']}: {', '.join(r['checks'])}\n  {r['answer']}")
@@ -131,12 +134,12 @@ def report(rows: list[dict]) -> None:
 def save(rows: list[dict], path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fields = ["kind", "id", "type", "question", "search_query", "sources", "hit", "answer", "expected",
-              "verdict", "reason", "checks", "seconds"]
+              "verdict", "reason", "checks", "tools", "seconds"]
     with path.open("w", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=fields)
         writer.writeheader()
         for r in rows:
-            writer.writerow({**r, "sources": "; ".join(r["sources"]), "checks": "; ".join(r["checks"])})
+            writer.writerow({**r, **{key: "; ".join(r[key]) for key in ("sources", "checks", "tools")}})
     print(f"\nAll rows written to {path.resolve().relative_to(config.PROJECT_ROOT)}")
 
 

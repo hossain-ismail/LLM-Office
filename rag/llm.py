@@ -1,6 +1,7 @@
 """Thin wrapper around the local Ollama server: chat generation and embeddings."""
 import functools
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 from ollama import Client
 
@@ -29,11 +30,23 @@ def chat(messages: list[dict], model: str = config.LLM_MODEL, format: dict | Non
     return response.message.content
 
 
-def chat_stream(messages: list[dict], model: str = config.LLM_MODEL) -> Iterator[str]:
-    """Yield the answer piece by piece as the model generates it."""
-    for part in client.chat(model=model, messages=messages, options=CHAT_OPTIONS, stream=True, think=_think(model)):
+@dataclass(frozen=True)
+class ToolCall:
+    """The model's request to run one of our tools (see rag/tools.py)."""
+    name: str
+    arguments: dict
+
+
+def chat_stream(messages: list[dict], model: str = config.LLM_MODEL, tools: list[dict] | None = None
+                ) -> Iterator[str | ToolCall]:
+    """Yield the answer piece by piece as the model generates it. If tools are offered, the model
+    may request one instead of answering; that request is yielded as a ToolCall."""
+    for part in client.chat(model=model, messages=messages, options=CHAT_OPTIONS, stream=True, tools=tools,
+                            think=_think(model)):
         if part.message.content:
             yield part.message.content
+        for call in part.message.tool_calls or []:
+            yield ToolCall(call.function.name, dict(call.function.arguments))
 
 # Some embedding models are trained with task prefixes and lose quality without them.
 # bge-m3 uses none. Keys are model names without the ":tag" part.

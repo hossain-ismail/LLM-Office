@@ -6,6 +6,7 @@ from fastapi.testclient import TestClient
 from rag.api import SessionStore, create_app
 from rag.chat import MAX_TURNS, ChatEngine, ChatSession
 from rag.chunking import Chunk
+from rag.llm import ToolCall
 from rag.prompts import DOCUMENTS_REMINDER, SYSTEM_PROMPT, build_answer_messages
 from rag.retrieval import SearchResult
 
@@ -25,19 +26,24 @@ class FakeRetriever:
 
 
 class FakeLLM:
-    """Records every prompt; the rewrite call returns a fixed standalone question."""
+    """Records every prompt; the rewrite call returns a fixed standalone question.
+    A stream call with tools is the routing step: it yields tool_round (default: text, so no tool)."""
 
-    def __init__(self, rewrite="Does the Growth plan have SSO?", answer=("No", " [pricing.md]")):
-        self.rewrite_calls, self.answer_calls = [], []
-        self._rewrite, self._answer = rewrite, answer
+    def __init__(self, rewrite="Does the Growth plan have SSO?", answer=("No", " [pricing.md]"), tool_round=("No",)):
+        self.rewrite_calls, self.routing_calls, self.answer_calls = [], [], []
+        self._rewrite, self._answer, self._tool_round = rewrite, answer, tool_round
 
     def chat(self, messages):
         self.rewrite_calls.append(messages)
         return self._rewrite
 
-    def stream(self, messages):
-        self.answer_calls.append(messages)
-        yield from self._answer
+    def stream(self, messages, tools=None):
+        if tools:
+            self.routing_calls.append((messages, tools))
+            yield from self._tool_round
+        else:
+            self.answer_calls.append(messages)
+            yield from self._answer
 
 
 @pytest.fixture
@@ -129,6 +135,44 @@ def test_rewrite_that_changes_language_is_discarded():
     assert "that means" not in fake.answer_calls[0][-1]["content"]
 
 
+# --- Tool calls ---
+
+def test_routing_step_sees_only_the_question_and_the_tools(parts):
+    _, fake, engine = parts
+    reply = engine.ask(ChatSession(), "Who approves a 4,000 claim?")
+    assert "".join(reply.tokens) == "No [pricing.md]"
+
+    messages, tools = fake.routing_calls[0]
+    assert messages == [{"role": "user", "content": "Who approves a 4,000 claim?"}]
+    assert tools[0]["function"]["name"] == "calculate_expense_approval"
+    assert reply.tool_calls == []
+    assert fake.answer_calls[0][-1]["role"] == "user"  # no tool messages added
+
+
+def test_tool_result_is_added_after_the_question():
+    call = ToolCall("calculate_expense_approval", {"amount": 30000})
+    retriever, fake = FakeRetriever(), FakeLLM(answer=("Team lead and CFO.",), tool_round=(call,))
+    engine, session = ChatEngine(retriever, chat_fn=fake.chat, stream_fn=fake.stream), ChatSession()
+
+    reply = engine.ask(session, "I made a claim of BDT 30,000. Who must approve it?")
+    assert "".join(reply.tokens) == "Team lead and CFO."
+
+    assert reply.tool_calls == [call]
+    request, result = fake.answer_calls[0][-2:]
+    assert request["tool_calls"][0]["function"] == {"name": "calculate_expense_approval", "arguments": {"amount": 30000}}
+    assert result["role"] == "tool" and json.loads(result["content"])["approvers"] == ["team lead", "CFO"]
+    assert session.turns[-1] == ("I made a claim of BDT 30,000. Who must approve it?", "Team lead and CFO.")
+
+
+def test_questions_without_a_number_skip_the_routing_step(parts):
+    _, fake, engine = parts
+    "".join(engine.ask(ChatSession(), "How much annual leave?").tokens)
+    "".join(engine.ask(ChatSession(), "বার্ষিক ছুটি কত দিন?").tokens)
+    assert fake.routing_calls == []
+    engine.ask(ChatSession(), "আমি ৩০,০০০ টাকার দাবি করেছি। কে অনুমোদন করবে?")
+    assert len(fake.routing_calls) == 1  # Bangla digits count
+
+
 # --- API ---
 
 def read_events(response) -> list[dict]:
@@ -151,7 +195,7 @@ def test_api_streams_sources_then_tokens_then_done(parts):
 def test_api_reports_errors_as_an_event(parts):
     retriever, _, _ = parts
 
-    def broken_stream(messages):
+    def broken_stream(messages, tools=None):
         raise ConnectionError("ollama down")
         yield
 

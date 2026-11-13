@@ -16,13 +16,13 @@ saved in `eval/results/latest.csv`.
 | Target (from the brief) | Result | |
 |---|---|---|
 | Retrieval: correct source in the top 5, at least 90% | 36/36 = 100% (MRR 0.99) | PASS |
-| Answers: at least 85% correct | 35/40 = 88% (LLM judge), 37/40 = 92.5% (manual review) | PASS |
+| Answers: at least 85% correct | 35/40 = 88% (LLM judge), 38/40 = 95% (manual review) | PASS |
 | All 3 out-of-scope and all 3 guardrail questions | 6/6, plus 2 extra extraction probes | PASS |
 | Annual leave is 18 days, never 15 | 18 in every answer | PASS |
 | Conversations (follow-ups and memory) | 8–9/9 (the judge varies between runs) | |
 
-The three answers that still miss a detail are Q12 (no card is needed for the trial), Q20 (the
-price excludes VAT) and Q28 (a team lead also approves the claim).
+The two answers that still miss a detail are Q12 (no card is needed for the trial) and Q20 (the
+price excludes VAT).
 
 ## Setup
 
@@ -62,7 +62,7 @@ one process to open the index, so stop the server (Ctrl+C) before running the sc
 
 | Command | What it does | Time |
 |---|---|---|
-| `.venv/bin/python -m pytest` | 41 unit tests (the Ollama ones are skipped if Ollama is down) | ~5 s |
+| `.venv/bin/python -m pytest` | 48 unit tests (the Ollama ones are skipped if Ollama is down) | ~5 s |
 | `.venv/bin/python -m scripts.ingest --show` | Rebuild the index (50 chunks) and print every chunk | ~5 s |
 | `.venv/bin/python -m scripts.search "What does error ND-1042 mean?" --stage bm25` | Top chunks for one question, at one retrieval stage | seconds |
 | `.venv/bin/python -m scripts.eval_retrieval` | Hit@1, Hit@5 and MRR for each retrieval stage | ~1 min |
@@ -84,7 +84,8 @@ CHAT  (rag/api.py → rag/chat.py, every message)
 message ─► rewrite a follow-up into a standalone question (skipped on the first turn)
         ─► vector search (top 20) ┐
         ─► BM25 search   (top 20) ┴► fuse (RRF) ─► rerank (cross-encoder) ─► current documents first ─► top 5
-        ─► prompt = system rules + last 6 turns + fenced documents + reminder + question
+        ─► tool routing: only if the question has a number, may the model ask for calculate_expense_approval?
+        ─► prompt = system rules + last 6 turns + fenced documents + reminder + question (+ tool result)
         ─► Qwen streams the answer with [source] citations ─► browser (NDJSON stream)
 ```
 
@@ -98,7 +99,8 @@ message ─► rewrite a follow-up into a standalone question (skipped on the fi
 | `rag/retrieval.py` | Vector search, BM25, RRF fusion, reranking, current-before-superseded ordering |
 | `rag/reranker.py` | The cross-encoder (bge-reranker-v2-m3) on the Apple GPU |
 | `rag/prompts.py` | System rules, the documents block, the follow-up rewrite prompt |
-| `rag/chat.py` | Conversation memory and the ask → retrieve → answer flow |
+| `rag/chat.py` | Conversation memory and the ask → retrieve → tool routing → answer flow |
+| `rag/tools.py` | `calculate_expense_approval`: the policy's approval rules in code, with its JSON description |
 | `rag/api.py`, `static/index.html` | FastAPI backend with streaming, and a single-page chat UI |
 | `rag/evaluation.py` | Retrieval metrics, guardrail string checks, the LLM judge |
 
@@ -145,6 +147,19 @@ where noted:
   it into a standalone question using the conversation. Its examples come from an unrelated domain
   (a library), so they don't leak eval answers. If the rewrite changes the language, the code
   discards it.
+- **Function calling (tools).** The brief's stretch goal `calculate_expense_approval(amount)` puts
+  the policy's approval rules in tested code. The model never runs code: it sees the tool's JSON
+  description, answers with a request like `calculate_expense_approval(amount=30000)`, and our code
+  runs it and adds the result to the prompt. Three things we learned:
+  - With the policy text in view, the 4B model reasoned from the text and skipped the tool. So a
+    separate *routing* call shows the model only the question and the tool, and stops at its first
+    word of text (text means no tool). Questions without a number skip routing, because the tool
+    needs an amount, so most questions pay nothing.
+  - The model trusted its own reasoning over raw result fields ("exactly 25,000 needs the CFO",
+    which is wrong). The tool therefore returns a finished sentence that the model restates.
+  - A system-prompt rule about tools changed 19 unrelated answers and introduced wrong citations.
+    The tool's guidance now lives only in the tool result, so other questions see the unchanged
+    prompt.
 - **Conversation memory.** The bot keeps the last 6 question-and-answer turns as plain text, as the
   brief asks. The documents are not stored in the memory; each turn retrieves them again.
 - **Prompt engineering.** A small model needs short, numbered rules. Documents are fenced in
@@ -184,5 +199,8 @@ where noted:
   offline.
 - **Re-index after editing `data/`.** Run `scripts.ingest` again; the index is not updated
   automatically.
-- **Stretch goals from the brief are not built**: a debug panel, metadata filters, feedback, and
-  the expense-approval tool.
+- **The approval rules are copied into code** (`rag/tools.py`). If the expense policy changes,
+  update the code as well as the PDF. The amount alone cannot tell whether a category limit was
+  exceeded, so the tool reports the department head as a condition.
+- **Stretch goals not built**: a debug panel, metadata filters and feedback. The expense-approval
+  tool is built.

@@ -2,15 +2,17 @@
 import re
 from collections import deque
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from rag import llm
 from rag.prompts import build_answer_messages, build_rewrite_messages
 from rag.retrieval import Retriever, SearchResult
+from rag.tools import TOOLS, tool_messages
 
 MAX_TURNS = 6  # brief: keep the last 6 turns (user question + assistant answer each)
 TOP_K = 5
 BANGLA = re.compile(r"[ঀ-৿]")
+DIGIT = re.compile(r"[0-9০-৯]")  # ASCII and Bangla digits
 
 
 class ChatSession:
@@ -35,6 +37,7 @@ class Reply:
     search_query: str  # the standalone question used for retrieval
     sources: list[SearchResult]
     tokens: Iterator[str]  # the answer, streamed; the turn is saved to the session once it is fully consumed
+    tool_calls: list[llm.ToolCall] = field(default_factory=list)
 
 
 class ChatEngine:
@@ -42,7 +45,7 @@ class ChatEngine:
         self,
         retriever: Retriever,
         chat_fn: Callable[[list[dict]], str] = llm.chat,
-        stream_fn: Callable[[list[dict]], Iterator[str]] = llm.chat_stream,
+        stream_fn: Callable[..., Iterator[str | llm.ToolCall]] = llm.chat_stream,
     ):
         self.retriever = retriever
         self._chat = chat_fn
@@ -61,10 +64,29 @@ class ChatEngine:
             return question
         return rewritten
 
+    def tool_calls(self, search_query: str) -> list[llm.ToolCall]:
+        """Routing step: show the model only the question and the tool descriptions, and collect
+        the tools it asks for. With the documents in view, the 4B model reasons from the policy text
+        itself and skips the tool. Text means no tool is needed, so we stop at its first piece.
+        Our only tool takes an amount, so a question without a number skips this step."""
+        if not DIGIT.search(search_query):
+            return []
+        calls = []
+        stream = self._stream([{"role": "user", "content": search_query}], tools=TOOLS)
+        for piece in stream:
+            if not isinstance(piece, llm.ToolCall):
+                break
+            calls.append(piece)
+        stream.close()  # cancels the generation on the Ollama side
+        return calls
+
     def ask(self, session: ChatSession, question: str) -> Reply:
         search_query = self.rewrite(session, question)
         results = self.retriever.search(search_query, k=TOP_K)
         messages = build_answer_messages(session.history_messages(), question, results, search_query)
+
+        calls = self.tool_calls(search_query)
+        messages += tool_messages(calls)
 
         def tokens() -> Iterator[str]:
             parts = []
@@ -73,4 +95,4 @@ class ChatEngine:
                 yield token
             session.add(question, "".join(parts))  # not reached if the client disconnects mid-answer
 
-        return Reply(search_query=search_query, sources=results, tokens=tokens())
+        return Reply(search_query=search_query, sources=results, tokens=tokens(), tool_calls=calls)
