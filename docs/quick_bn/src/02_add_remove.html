@@ -1,0 +1,311 @@
+<h1>৫. নতুন ডকুমেন্ট যোগ করা</h1>
+<div class="box why"><b class="label">প্রথমে মূল কথা</b>
+<p>নতুন ডকুমেন্ট যোগ করতে <b>LLM-কে আবার train করতে হয় না</b>, মডেলও বদলাতে হয় না। জ্ঞান থাকে <b>search index</b>-এ (Qdrant + BM25), আর LLM প্রতিটি প্রশ্নে index থেকে খুঁজে পাওয়া অংশ পড়ে উত্তর দেয়। তাই ডকুমেন্ট যোগ = ফাইল রাখা + index আবার বানানো + server restart + মেপে দেখা।</p></div>
+<pre class="diagram">নতুন ফাইল ─► data/ ─► scripts.ingest (পড়া → chunk → embed → Qdrant) ─► server restart ─► eval
+                         ↑ index প্রতিবার শূন্য থেকে নতুন করে বানানো হয়</pre>
+
+<h2>৫.১ ক্ষেত্র ক: Markdown (.md) বা PDF (.pdf) — এখনই সমর্থিত</h2>
+<table>
+  <tr><th>#</th><th>কী করবেন</th><th>Command</th></tr>
+  <tr><td>১</td><td>ফাইল <code>data/</code>-এ রাখুন</td><td><code>cp ~/Downloads/travel_policy.pdf data/</code></td></tr>
+  <tr><td>২</td><td>Server চালু থাকলে বন্ধ করুন (index একবারে একটি process খুলতে পারে)</td><td>Server-এর terminal-এ <b>Ctrl+C</b></td></tr>
+  <tr><td>৩</td><td>Index আবার বানান ও chunk চোখে দেখুন</td><td><code>.venv/bin/python -m scripts.ingest --show</code></td></tr>
+  <tr><td>৪</td><td>একটি প্রশ্নে দ্রুত পরীক্ষা</td><td><code>.venv/bin/python -m scripts.search "What is the per diem?"</code></td></tr>
+  <tr><td>৫</td><td>Test হালনাগাদ (৫.৪ দেখুন) ও চালান</td><td><code>.venv/bin/python -m pytest</code></td></tr>
+  <tr><td>৬</td><td>নতুন ডকুমেন্টের eval প্রশ্ন যোগ করে মাপুন</td><td><code>.venv/bin/python -m scripts.evaluate</code></td></tr>
+  <tr><td>৭</td><td>Server আবার চালু করুন</td><td><code>.venv/bin/uvicorn rag.api:app --port 8765</code></td></tr>
+  <tr><td>৮</td><td>Commit</td><td><code>git add data/ eval/ tests/ &amp;&amp; git commit -m "Add travel policy"</code></td></tr>
+</table>
+
+<h2>৫.২ পর্দার পেছনে কী হয় — Python code লাইন ধরে</h2>
+<h3>(ক) ফাইল পড়া: <code>rag/parsing.py</code> → <code>load_documents()</code></h3>
+<pre class="code">SUPERSEDED_MARKER = re.compile(r"STATUS:\s*SUPERSEDED", re.IGNORECASE)
+
+def load_documents(data_dir: Path) -> list[Document]:
+    docs = []
+    for path in sorted(data_dir.iterdir()):
+        if path.suffix == ".md":
+            text = path.read_text(encoding="utf-8-sig")
+        elif path.suffix == ".pdf":
+            text = pdf_to_markdown(path)
+        else:
+            continue
+        docs.append(Document(
+            source=path.name,
+            title=_title(text, fallback=path.stem),
+            text=text,
+            superseded=bool(SUPERSEDED_MARKER.search(text)),
+        ))
+    return docs</pre>
+<table>
+  <tr><th style="width:30%">লাইন</th><th>ব্যাখ্যা</th></tr>
+  <tr><td><code>SUPERSEDED_MARKER = re.compile(...)</code></td><td>একটি regex (লেখার নকশা) যেটি "STATUS: SUPERSEDED" খোঁজে; <code>\s*</code> মানে মাঝে যেকোনো ফাঁকা জায়গা, <code>IGNORECASE</code> মানে ছোট-বড় হাতের অক্ষর সমান।</td></tr>
+  <tr><td><code>def load_documents(data_dir: Path) -> list[Document]:</code></td><td>Function: একটি ফোল্ডারের path নেয়, Document-এর তালিকা ফেরত দেয়। <code>: Path</code> ও <code>-> list[...]</code> হলো type hint — কোন ধরনের ডেটা আসবে/যাবে তার ঘোষণা।</td></tr>
+  <tr><td><code>docs = []</code></td><td>ফলাফল জমানোর খালি তালিকা।</td></tr>
+  <tr><td><code>for path in sorted(data_dir.iterdir()):</code></td><td><code>iterdir()</code> ফোল্ডারের সব ফাইল দেয়; <code>sorted</code> নাম অনুযায়ী সাজায়, যাতে প্রতিবার একই ক্রম থাকে।</td></tr>
+  <tr><td><code>if path.suffix == ".md":</code></td><td><code>suffix</code> = ফাইলের extension। Markdown হলে...</td></tr>
+  <tr><td><code>text = path.read_text(encoding="utf-8-sig")</code></td><td>...পুরো ফাইল লেখা হিসেবে পড়ে। <code>utf-8-sig</code> বাংলা সহ সব অক্ষর পড়ে এবং শুরুতে অদৃশ্য BOM থাকলে বাদ দেয়।</td></tr>
+  <tr><td><code>elif path.suffix == ".pdf": text = pdf_to_markdown(path)</code></td><td>PDF হলে আলাদা function দিয়ে Markdown-এ রূপান্তর (table cell ধরে, heading font size দেখে)।</td></tr>
+  <tr><td><code>else: continue</code></td><td><b>অন্য যেকোনো ফাইল (.docx, .xlsx...) চুপচাপ বাদ পড়ে।</b> এজন্যই নতুন ফরম্যাটে reader যোগ করতে হয় (৫.৩)।</td></tr>
+  <tr><td><code>docs.append(Document(...))</code></td><td>একটি Document object বানিয়ে তালিকায় যোগ।</td></tr>
+  <tr><td><code>source=path.name</code></td><td>ফাইলের নাম (যেমন <code>travel_policy.pdf</code>) — <b>উত্তরে এটাই citation হিসেবে দেখায়</b>, তাই নাম অর্থবহ রাখুন।</td></tr>
+  <tr><td><code>title=_title(text, fallback=path.stem)</code></td><td>লেখার প্রথম <code># </code> লাইন শিরোনাম; না থাকলে extension ছাড়া ফাইলের নাম।</td></tr>
+  <tr><td><code>superseded=bool(SUPERSEDED_MARKER.search(text))</code></td><td>লেখায় "STATUS: SUPERSEDED" থাকলে True — তখন এই ডকুমেন্ট search-এ পিছনে থাকবে।</td></tr>
+  <tr><td><code>return docs</code></td><td>সব Document ফেরত।</td></tr>
+</table>
+
+<h3>(খ) Index বানানো: <code>scripts/ingest.py</code> → <code>main()</code></h3>
+<pre class="code">def main() -> None:
+    parser = argparse.ArgumentParser(...)
+    parser.add_argument("--show", action="store_true", help="print every chunk")
+    parser.add_argument("--embed-model", default=config.EMBED_MODEL)
+    args = parser.parse_args()
+
+    docs = load_documents(config.DATA_DIR)
+    chunks = chunk_documents(docs)
+    if args.show:
+        for chunk in chunks:                      # (সংক্ষেপিত: আসল code বিভাজক রেখাও ছাপে)
+            print(chunk.chunk_id, chunk.indexed_text)
+    print(f"{len(docs)} documents -> {len(chunks)} chunks")
+
+    build_vector_index(open_store(), chunks, args.embed_model)</pre>
+<table>
+  <tr><th style="width:30%">লাইন</th><th>ব্যাখ্যা</th></tr>
+  <tr><td><code>argparse.ArgumentParser</code>, <code>add_argument</code></td><td>Terminal-এর option বোঝে: <code>--show</code> দিলে প্রতিটি chunk ছাপাবে; <code>--embed-model</code> দিয়ে অন্য embedding মডেল বেছে নেওয়া যায়।</td></tr>
+  <tr><td><code>args = parser.parse_args()</code></td><td>Command-এ দেওয়া option পড়ে <code>args</code>-এ রাখে।</td></tr>
+  <tr><td><code>docs = load_documents(config.DATA_DIR)</code></td><td><code>data/</code>-এর সব ফাইল পড়া (উপরের function)।</td></tr>
+  <tr><td><code>chunks = chunk_documents(docs)</code></td><td>প্রতিটি ডকুমেন্টকে section ধরে chunk-এ ভাগ; প্রতিটিতে context line।</td></tr>
+  <tr><td><code>if args.show: ... print(...)</code></td><td>যাচাইয়ের জন্য প্রতিটি chunk ছাপানো — নতুন ফাইলের লেখা ঠিক এসেছে কি না চোখে দেখার উপায়।</td></tr>
+  <tr><td><code>print(f"{len(docs)} documents -> ...")</code></td><td>সংক্ষিপ্ত হিসাব: নতুন ফাইল যোগ হলে ডকুমেন্টের সংখ্যা ১ বাড়বে — দ্রুত যাচাই।</td></tr>
+  <tr><td><code>build_vector_index(open_store(), chunks, ...)</code></td><td>Qdrant খুলে সব chunk embed করে জমা রাখা (নিচে)।</td></tr>
+</table>
+
+<h3>(গ) Qdrant-এ জমা: <code>rag/indexing.py</code> → <code>build_vector_index()</code></h3>
+<pre class="code">def build_vector_index(store, chunks, embed_model=config.EMBED_MODEL) -> None:
+    vectors = embed_documents([chunk.indexed_text for chunk in chunks], embed_model)
+    name = collection_name(embed_model)
+    if store.collection_exists(name):
+        store.delete_collection(name)
+    store.create_collection(name, vectors_config=models.VectorParams(
+        size=len(vectors[0]), distance=models.Distance.COSINE))
+    store.upsert(name, points=[
+        models.PointStruct(id=i, vector=vector, payload=asdict(chunk))
+        for i, (chunk, vector) in enumerate(zip(chunks, vectors))
+    ])</pre>
+<table>
+  <tr><th style="width:30%">লাইন</th><th>ব্যাখ্যা</th></tr>
+  <tr><td><code>vectors = embed_documents([...])</code></td><td>সব chunk-এর লেখা (context line সহ) একসাথে Ollama-র bge-m3-কে পাঠিয়ে প্রতিটির 1024-সংখ্যার vector আনা।</td></tr>
+  <tr><td><code>name = collection_name(embed_model)</code></td><td>Collection (Qdrant-এর "টেবিল")-এর নাম, যেমন <code>bge_m3</code>।</td></tr>
+  <tr><td><code>if store.collection_exists(name): store.delete_collection(name)</code></td><td><b>পুরনো index পুরোটা মুছে ফেলা।</b> এজন্যই কোনো ফাইল মুছে ingest চালালে তার chunk আর থাকে না (অধ্যায় ৬)।</td></tr>
+  <tr><td><code>store.create_collection(... size=..., distance=COSINE)</code></td><td>নতুন খালি collection: প্রতিটি vector-এর দৈর্ঘ্য কত এবং মিল মাপা হবে cosine similarity দিয়ে।</td></tr>
+  <tr><td><code>store.upsert(name, points=[...])</code></td><td>সব vector জমা। প্রতিটি point-এ: <code>id</code> (ক্রমিক নম্বর), <code>vector</code>, আর <code>payload</code> = chunk-এর সব তথ্য (লেখা, source, section, superseded) — search-এর পর লেখা এখান থেকেই আসে।</td></tr>
+  <tr><td><code>enumerate(zip(chunks, vectors))</code></td><td><code>zip</code> প্রতিটি chunk-কে তার vector-এর সাথে জোড়া বাঁধে; <code>enumerate</code> ক্রমিক নম্বর দেয়।</td></tr>
+</table>
+
+<h3>(ঘ) কেন server restart করতে হয়: <code>rag/retrieval.py</code> → <code>Retriever.__init__</code></h3>
+<pre class="code">def __init__(self, store, embed_model=config.EMBED_MODEL, reranker=None):
+    ...
+    points, _ = store.scroll(self.collection, limit=100_000, with_payload=True)
+    self.chunks = {point.payload["chunk_id"]: Chunk(**point.payload) for point in points}
+    self._bm25_ids = list(self.chunks)
+    self._bm25 = BM25Okapi([tokenize(self.chunks[cid].indexed_text) for cid in self._bm25_ids])</pre>
+<table>
+  <tr><th style="width:30%">লাইন</th><th>ব্যাখ্যা</th></tr>
+  <tr><td><code>store.scroll(...)</code></td><td>Qdrant থেকে সব chunk (payload সহ) একবারে পড়া।</td></tr>
+  <tr><td><code>self.chunks = {...}</code></td><td>chunk_id → Chunk — একটি dictionary, মেমরিতে।</td></tr>
+  <tr><td><code>self._bm25 = BM25Okapi([...])</code></td><td>প্রতিটি chunk-এর শব্দ (token) থেকে BM25 keyword index — <b>মেমরিতে</b> বানানো।</td></tr>
+</table>
+<div class="box warn"><b class="label">তাই restart জরুরি</b><p>এই code চলে শুধু <b>server চালুর সময়</b> (FastAPI lifespan)। চলমান server-এর মেমরিতে পুরনো chunk ও পুরনো BM25 থেকে যায়; নতুন ডকুমেন্ট দেখবে না। Web UI-র "Office documents" তালিকাও চালুর সময় লোড হয়। তাই ingest-এর পর server বন্ধ করে আবার চালু করুন।</p></div>
+
+<h2>৫.৩ ক্ষেত্র খ: Word (.docx), Excel (.xlsx), CSV (.csv), Text (.txt)</h2>
+<p>এখনকার code এগুলো <b>পড়ে না</b> (<code>else: continue</code>)। যোগ করতে প্রতিটির জন্য একটি "reader" function লাগবে, যেটি ফাইলকে Markdown লেখায় আনে। বাকি সব (chunking, search, LLM) অপরিবর্তিত। নিচের code নমুনা ফাইল বানিয়ে পরীক্ষা করা হয়েছে, কিন্তু প্রজেক্টে এখনো যোগ করা হয়নি।</p>
+<h3>ধাপ ১: package</h3>
+<pre class="code">.venv/bin/pip install python-docx==1.2.0 openpyxl==3.1.5
+# requirements.txt-এ এই দুই লাইন যোগ করুন, যাতে অন্য মেশিনেও install হয়</pre>
+<p><b>python-docx</b> Word ফাইল পড়ে, <b>openpyxl</b> Excel ফাইল পড়ে। Text ও CSV-র জন্য Python-এর নিজস্ব জিনিসই যথেষ্ট।</p>
+
+<h3>ধাপ ২: Word reader</h3>
+<pre class="code">import docx
+
+def docx_to_markdown(path: Path) -> str:
+    blocks = []
+    for item in docx.Document(path).iter_inner_content():
+        if isinstance(item, docx.table.Table):
+            rows = [[" ".join(cell.text.split()) for cell in row.cells] for row in item.rows]
+            blocks.append(markdown_table(rows[0], rows[1:]))
+            continue
+        text = item.text.strip()
+        if not text:
+            continue
+        style = item.style.name if item.style is not None else ""
+        if style == "Title":
+            blocks.append("# " + text)
+        elif style == "Heading 1":
+            blocks.append("## " + text)
+        elif style.startswith("Heading"):
+            blocks.append("### " + text)
+        else:
+            blocks.append(text)
+    return "\n\n".join(blocks) + "\n"</pre>
+<table>
+  <tr><th style="width:32%">লাইন</th><th>ব্যাখ্যা</th></tr>
+  <tr><td><code>docx.Document(path).iter_inner_content()</code></td><td>Word ফাইল খুলে paragraph ও table-গুলো <b>ডকুমেন্টের ক্রম অনুযায়ী</b> একটা একটা করে দেয়।</td></tr>
+  <tr><td><code>if isinstance(item, docx.table.Table):</code></td><td>এটি table হলে...</td></tr>
+  <tr><td><code>rows = [[" ".join(cell.text.split()) ...]]</code></td><td>...প্রতিটি সারির প্রতিটি cell-এর লেখা নেওয়া; <code>split()</code>+<code>join</code> দিয়ে cell-এর ভেতরের line break ও অতিরিক্ত ফাঁকা এক space-এ আনা।</td></tr>
+  <tr><td><code>markdown_table(rows[0], rows[1:])</code></td><td>প্রথম সারি header, বাকিগুলো body — Markdown table বানানো; <code>continue</code> দিয়ে পরের item-এ যাওয়া।</td></tr>
+  <tr><td><code>text = item.text.strip()</code>, <code>if not text: continue</code></td><td>Paragraph-এর লেখা; ফাঁকা paragraph বাদ।</td></tr>
+  <tr><td><code>style = item.style.name ...</code></td><td>Word-এ paragraph-এর style-এর নাম ("Title", "Heading 1", "Normal" ...)।</td></tr>
+  <tr><td><code>"Title" → "# "</code></td><td>ডকুমেন্টের শিরোনাম → Markdown <code>#</code> (এটাই title ও citation-এর পাশে দেখায়)।</td></tr>
+  <tr><td><code>"Heading 1" → "## "</code>, অন্য Heading → <code>"### "</code></td><td>Section ও sub-section। <b>কেন Heading 1 → ## ?</b> আমাদের chunker <code>#</code> দেখলে নতুন ডকুমেন্ট-শিরোনাম ধরে section-এর পথ মুছে দেয়; পরীক্ষায় Heading 1-কে <code>#</code> করায় chunk-এর section হারিয়ে গিয়েছিল।</td></tr>
+  <tr><td><code>else: blocks.append(text)</code></td><td>সাধারণ লেখা যেমন আছে।</td></tr>
+  <tr><td><code>"\n\n".join(blocks)</code></td><td>প্রতিটি অংশের মাঝে ফাঁকা লাইন — chunker ফাঁকা লাইনেই বড় section ভাগ করে।</td></tr>
+</table>
+
+<h3>ধাপ ৩: Excel reader</h3>
+<pre class="code">import openpyxl
+
+ROWS_PER_BLOCK = 25
+
+def excel_to_markdown(path: Path) -> str:
+    workbook = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    blocks = [f"# {path.stem}"]
+    for sheet in workbook.worksheets:
+        rows = [["" if v is None else str(v) for v in row] for row in sheet.iter_rows(values_only=True)]
+        rows = [row for row in rows if any(cell.strip() for cell in row)]
+        if not rows:
+            continue
+        header, body = rows[0], rows[1:]
+        blocks.append(f"## {sheet.title}")
+        for start in range(0, len(body), ROWS_PER_BLOCK):
+            blocks.append(markdown_table(header, body[start:start + ROWS_PER_BLOCK]))
+    workbook.close()
+    return "\n\n".join(blocks) + "\n"</pre>
+<table>
+  <tr><th style="width:32%">লাইন</th><th>ব্যাখ্যা</th></tr>
+  <tr><td><code>load_workbook(..., read_only=True, data_only=True)</code></td><td>Excel ফাইল খোলা। <code>read_only</code>: শুধু পড়া, কম মেমরি। <code>data_only</code>: formula নয়, Excel-এর হিসাব করা <b>মান</b> নেওয়া।</td></tr>
+  <tr><td><code>blocks = [f"# {path.stem}"]</code></td><td>ফাইলের নামই শিরোনাম।</td></tr>
+  <tr><td><code>for sheet in workbook.worksheets:</code></td><td>প্রতিটি sheet আলাদাভাবে।</td></tr>
+  <tr><td><code>"" if v is None else str(v)</code></td><td>ফাঁকা cell → খালি লেখা, সংখ্যা/তারিখ → লেখা।</td></tr>
+  <tr><td><code>if any(cell.strip() ...)</code></td><td>যে সারির সব cell ফাঁকা, সেটি বাদ।</td></tr>
+  <tr><td><code>header, body = rows[0], rows[1:]</code></td><td>প্রথম সারি = কলামের নাম।</td></tr>
+  <tr><td><code>f"## {sheet.title}"</code></td><td>Sheet-এর নাম section — chunk-এর context line-এ আসবে।</td></tr>
+  <tr><td><code>range(0, len(body), ROWS_PER_BLOCK)</code></td><td>২৫টি করে সারি নিয়ে আলাদা table, <b>প্রতিটিতে header আবার</b>। কারণ chunker table ভাঙে না — বড় sheet এক বিশাল chunk হতো; আর header থাকলে প্রতিটি অংশ একা পড়েও কলামের অর্থ বোঝা যায়।</td></tr>
+</table>
+<div class="box warn"><b class="label">পরীক্ষায় পাওয়া সতর্কতা</b><p>Program দিয়ে বানানো এবং কখনো Excel-এ save না হওয়া ফাইলে <b>formula cell ফাঁকা আসে</b> — openpyxl নিজে হিসাব করে না, Excel-এর রেখে যাওয়া মান পড়ে। সমাধান: ফাইলটি একবার Excel বা LibreOffice-এ খুলে save করুন। পুরনো <code>.xls</code>/<code>.doc</code> পড়া যায় না — "Save As" দিয়ে <code>.xlsx</code>/<code>.docx</code> করুন।</p></div>
+
+<h3>ধাপ ৪: CSV ও সাধারণ table function</h3>
+<pre class="code">import csv
+
+def csv_to_markdown(path: Path) -> str:
+    with path.open(encoding="utf-8-sig", newline="") as file:
+        rows = [row for row in csv.reader(file) if any(cell.strip() for cell in row)]
+    header, body = rows[0], rows[1:]
+    blocks = [f"# {path.stem}"]
+    for start in range(0, len(body), ROWS_PER_BLOCK):
+        blocks.append(markdown_table(header, body[start:start + ROWS_PER_BLOCK]))
+    return "\n\n".join(blocks) + "\n"
+
+def markdown_table(header: list[str], rows: list[list[str]]) -> str:
+    lines = ["| " + " | ".join(header) + " |", "|" + "---|" * len(header)]
+    lines += ["| " + " | ".join(row) + " |" for row in rows]
+    return "\n".join(lines)</pre>
+<table>
+  <tr><th style="width:32%">লাইন</th><th>ব্যাখ্যা</th></tr>
+  <tr><td><code>with path.open(...) as file:</code></td><td>ফাইল খোলা; <code>with</code> শেষ হলে ফাইল নিজে বন্ধ হয়। <code>utf-8-sig</code>: Excel থেকে export করা CSV-র BOM সরায়। <code>newline=""</code>: csv module-এর নিয়ম, cell-এর ভেতরের line break ঠিক রাখে।</td></tr>
+  <tr><td><code>csv.reader(file)</code></td><td>প্রতিটি লাইনকে কমা ধরে cell-এর তালিকায় ভাগ (উদ্ধৃতিচিহ্নের ভেতরের কমা ঠিকভাবে সামলায়)।</td></tr>
+  <tr><td><code>markdown_table</code>: প্রথম লাইন</td><td><code>| Name | Extension |</code> — header।</td></tr>
+  <tr><td><code>"|" + "---|" * len(header)</code></td><td><code>|---|---|</code> — Markdown-এ header ও body-র বিভাজক।</td></tr>
+  <tr><td><code>lines += [...]</code></td><td>প্রতিটি সারি <code>| Finance | 230 |</code> আকারে।</td></tr>
+</table>
+
+<h3>ধাপ ৫: সব reader জোড়া — <code>load_documents</code> বদলানো</h3>
+<pre class="code">def read_text_file(path: Path) -> str:
+    return path.read_text(encoding="utf-8-sig")
+
+READERS = {
+    ".md": read_text_file,
+    ".txt": read_text_file,
+    ".pdf": pdf_to_markdown,
+    ".docx": docx_to_markdown,
+    ".xlsx": excel_to_markdown,
+    ".csv": csv_to_markdown,
+}
+
+def load_documents(data_dir: Path) -> list[Document]:
+    docs = []
+    for path in sorted(data_dir.iterdir()):
+        reader = READERS.get(path.suffix.lower())
+        if reader is None:
+            print(f"Skipped {path.name}: no reader for {path.suffix}")
+            continue
+        text = reader(path)
+        if not text.strip():
+            print(f"Warning: no text in {path.name} (scanned PDF? needs OCR)")
+        docs.append(Document(source=path.name, title=_title(text, fallback=path.stem),
+                             text=text, superseded=bool(SUPERSEDED_MARKER.search(text))))
+    return docs</pre>
+<table>
+  <tr><th style="width:32%">লাইন</th><th>ব্যাখ্যা</th></tr>
+  <tr><td><code>READERS = {...}</code></td><td>একটি dictionary: extension → কোন function সেই ফাইল পড়বে। নতুন ফরম্যাট যোগ = এখানে এক লাইন + একটি reader function। (Function-কে variable-এর মতো রাখা যায় — Python-এ function-ও একটি object।)</td></tr>
+  <tr><td><code>READERS.get(path.suffix.lower())</code></td><td>Extension দিয়ে reader খোঁজা; <code>.lower()</code> যাতে <code>.PDF</code>-ও কাজ করে; না পেলে <code>None</code>।</td></tr>
+  <tr><td><code>if reader is None: print(...); continue</code></td><td>অজানা ফরম্যাট আর চুপচাপ বাদ নয় — জানিয়ে দেওয়া হয়, যাতে ভুলে কোনো ফাইল বাদ না পড়ে।</td></tr>
+  <tr><td><code>text = reader(path)</code></td><td>বেছে নেওয়া function চালানো — সব ফরম্যাট থেকে একই রকম Markdown লেখা আসে।</td></tr>
+  <tr><td><code>if not text.strip(): print(...)</code></td><td>কোনো লেখাই না এলে সতর্কতা — সাধারণত scanned PDF (শুধু ছবি), যার জন্য OCR লাগে।</td></tr>
+</table>
+<p>এরপর প্রতিটি নতুন reader-এর জন্য <code>tests/test_ingestion.py</code>-এ ছোট test লিখুন (নমুনা ফাইল বানিয়ে: শিরোনাম, heading, table-এর সারি ঠিক আছে কি না), তারপর ৫.১-এর ধাপগুলো।</p>
+
+<h2>৫.৪ যোগ করার পর যে দুটি জিনিস হালনাগাদ করতে হয়</h2>
+<h3>(ক) Test</h3>
+<p><code>tests/test_ingestion.py</code> ঠিক <b>১২টি</b> ডকুমেন্ট আশা করে:</p>
+<pre class="code">assert len(docs) == 12</pre>
+<p>নতুন ফাইল যোগ করলে এই test ব্যর্থ হবে — সংখ্যাটি হালনাগাদ করুন (যেমন 13)। এটি ইচ্ছাকৃত: কোনো ফাইল ভুলে বাদ পড়লে বা অপ্রত্যাশিতভাবে যোগ হলে test ধরে ফেলে।</p>
+<h3>(খ) Evaluation প্রশ্ন</h3>
+<p><code>eval/eval_questions.csv</code>-এ নতুন ডকুমেন্টের ২–৩টি প্রশ্ন যোগ করুন (কলাম: id, type, question, expected_answer, source_documents):</p>
+<pre class="code">Q41,factual,What is the per diem in Chattogram?,"BDT 1,200 per day.",travel_policy.pdf</pre>
+<p class="muted">লক্ষ্য করুন: উত্তরে কমা আছে ("1,200"), তাই পুরো উত্তর উদ্ধৃতিচিহ্নে রাখা হয়েছে — নাহলে CSV কমা ধরে ভুল কলামে ভাগ করত। একাধিক source থাকলে <code>;</code> দিয়ে আলাদা করুন।</p>
+<p>তারপর <code>scripts.eval_retrieval</code> ও <code>scripts.evaluate</code> চালান। দুটো জিনিস দেখুন: নতুন প্রশ্নে নতুন ডকুমেন্ট আসছে কি না, এবং <b>পুরনো প্রশ্নের ফল খারাপ হয়নি তো</b> — নতুন chunk পুরনো chunk-এর সাথে প্রতিযোগিতা করে।</p>
+
+<h1>৬. ডকুমেন্ট মুছে ফেলা</h1>
+<table>
+  <tr><th>#</th><th>কী করবেন</th><th>Command / কেন</th></tr>
+  <tr><td>১</td><td>Server বন্ধ</td><td>Ctrl+C</td></tr>
+  <tr><td>২</td><td>ফাইল সরান (git দিয়ে, যাতে ইতিহাসে থাকে)</td><td><code>git rm data/travel_policy.pdf</code></td></tr>
+  <tr><td>৩</td><td>Index আবার বানান</td><td><code>.venv/bin/python -m scripts.ingest</code> — <code>delete_collection</code> পুরনো index পুরোটা মুছে নতুন বানায়, তাই মুছে ফেলা ফাইলের কোনো chunk থাকে না। সংখ্যা দেখুন: "11 documents -> ..."</td></tr>
+  <tr><td>৪</td><td>ওই ফাইলের eval প্রশ্ন খুঁজুন</td><td><code>grep travel_policy.pdf eval/eval_questions.csv</code></td></tr>
+  <tr><td>৫</td><td>সেই প্রশ্নগুলো মুছুন, বা source "none" করুন যদি এখন বট "I don't know" বলবে বলে আশা করেন</td><td>নাহলে evaluation সেগুলোকে retrieval-ব্যর্থতা হিসেবে গুনবে</td></tr>
+  <tr><td>৬</td><td>Test হালনাগাদ</td><td><code>len(docs) == 12</code> → 11; আর যে test ওই ফাইলের নাম ব্যবহার করে সেগুলো</td></tr>
+  <tr><td>৭</td><td><code>pytest</code> ও <code>scripts.evaluate</code></td><td>সব ঠিক আছে নিশ্চিত হওয়া</td></tr>
+  <tr><td>৮</td><td>Server চালু, commit</td><td>Restart না করলে চলমান server-এর মেমরিতে পুরনো chunk থেকে যায় এবং মুছে ফেলা ফাইল এখনো cite হতে পারে</td></tr>
+</table>
+<div class="box warn"><b class="label">মোছার আগে ভাবুন</b><p>যদি মুছে ফেলা ফাইলটি কোনো বিষয়ের <b>বর্তমান</b> সংস্করণ হয় আর পুরনো (superseded) সংস্করণ রয়ে যায়, তাহলে বট পুরনো নিয়মই বলবে — কারণ তখন শুধু সেটাই আছে। এমন ক্ষেত্রে পুরনোটিও মুছুন, বা নতুন সংস্করণ যোগ করুন।</p></div>
+
+<h1>৭. ডকুমেন্ট হালনাগাদ বা নতুন সংস্করণ</h1>
+<table>
+  <tr><th>পরিস্থিতি</th><th>কী করবেন</th></tr>
+  <tr><td>একই ফাইলের লেখা বদলেছে</td><td>ফাইল প্রতিস্থাপন → ingest → restart → eval। (ingest সবসময় শূন্য থেকে, তাই পুরনো লেখা থাকে না।)</td></tr>
+  <tr><td>নতুন সংস্করণ এসেছে, পুরনোটিও রেকর্ডের জন্য রাখতে চান</td><td>পুরনো ফাইলের শুরুর দিকে এক লাইন লিখুন: <code>STATUS: SUPERSEDED</code> — <code>SUPERSEDED_MARKER</code> regex এটা ধরবে, chunk-এ "[SUPERSEDED]" লেবেল বসবে, search-এ পিছনে যাবে, আর বট বলবে "পুরনো নিয়ম বাতিল"। তারপর ingest।</td></tr>
+  <tr><td>পুরনোটির আর দরকার নেই</td><td>অধ্যায় ৬ অনুযায়ী মুছুন।</td></tr>
+</table>
+<p>নিজেদের leave policy-তে ঠিক এটাই আছে: <code>leave_policy_v2.1_2024_SUPERSEDED.md</code>-এ "STATUS: SUPERSEDED" লেখা, তাই বট 15 নয়, handbook-এর 18 দিন বলে।</p>
+
+<h1>৮. এক পাতার checklist</h1>
+<table>
+  <tr><th>কাজ</th><th>ধাপগুলো</th></tr>
+  <tr><td><b>যোগ (.md / .pdf)</b></td><td>data/-এ রাখা → server বন্ধ → <code>ingest --show</code> → test-এর সংখ্যা → eval প্রশ্ন → <code>pytest</code> + <code>evaluate</code> → server চালু → commit</td></tr>
+  <tr><td><b>যোগ (.docx / .xlsx / .csv / .txt)</b></td><td>package install + requirements.txt → reader function + READERS-এ এক লাইন → reader test → উপরের সব ধাপ</td></tr>
+  <tr><td><b>মোছা</b></td><td>server বন্ধ → <code>git rm</code> → ingest → eval প্রশ্ন সরানো/বদলানো → test হালনাগাদ → <code>pytest</code> + <code>evaluate</code> → server চালু → commit</td></tr>
+  <tr><td><b>হালনাগাদ</b></td><td>ফাইল বদল বা পুরনোতে <code>STATUS: SUPERSEDED</code> → ingest → eval → server চালু → commit</td></tr>
+  <tr><td><b>সবসময় মনে রাখবেন</b></td><td>LLM retrain নয় · ingest-এর পর restart · প্রতিবার eval · ফাইলের নামই citation</td></tr>
+</table>
+
+<h1>৯. CTO-র সম্ভাব্য পাল্টা প্রশ্ন</h1>
+<div class="qa"><div class="q">নতুন ডকুমেন্টে মডেল আবার train করতে হবে?</div><div class="a">না। জ্ঞান index-এ থাকে; ingest চালালেই নতুন ডকুমেন্ট খোঁজা যায়, মডেল একই থাকে।</div></div>
+<div class="qa"><div class="q">নতুন ডকুমেন্ট যোগ করতে কত সময় লাগে?</div><div class="a">১২টি ডকুমেন্টের পুরো index ≈৩ সেকেন্ড; সাথে server restart ≈১০ সেকেন্ড, পুরো evaluation ≈১৩ মিনিট।</div></div>
+<div class="qa"><div class="q">Word বা Excel এখন চলবে?</div><div class="a">এখন শুধু .md ও .pdf। প্রতিটি নতুন ফরম্যাটে একটি reader function (python-docx, openpyxl) লাগে; বাকি pipeline বদলাতে হয় না।</div></div>
+<div class="qa"><div class="q">ডকুমেন্ট মুছলে বট কি তবুও পুরনো তথ্য বলবে?</div><div class="a">না, যদি ingest চালিয়ে server restart করা হয় — index শূন্য থেকে বানানো হয়। Restart না করলে চলমান server-এর মেমরিতে পুরনো chunk থেকে যায়।</div></div>
+<div class="qa"><div class="q">হাজারো ডকুমেন্ট হলে?</div><div class="a">শুধু বদলানো ফাইল index (incremental, hash দিয়ে), Qdrant server mode, স্থায়ী keyword index, আর বিভাগভিত্তিক metadata filter।</div></div>
+<div class="qa"><div class="q">নতুন ডকুমেন্ট ঠিকমতো কাজ করছে, কীভাবে জানবে?</div><div class="a">ingest --show-এ chunk দেখে, একটি search পরীক্ষা করে, আর eval CSV-তে নতুন প্রশ্ন যোগ করে মেপে — সাথে পুরনো প্রশ্নের ফল খারাপ হয়নি কি না দেখে।</div></div>
+<div class="qa"><div class="q">Scanned PDF দিলে?</div><div class="a">লেখা বের হয় না (শুধু ছবি); code সতর্ক করবে; OCR (যেমন Tesseract) যোগ করতে হবে।</div></div>
+<div class="qa"><div class="q">ডেটা কি বাইরে কোথাও যায়?</div><div class="a">না। সব মডেল Ollama ও Hugging Face cache থেকে লোকাল চলে; HF_HUB_OFFLINE=1 থাকায় চলার সময় ইন্টারনেটে যোগাযোগই হয় না।</div></div>
+<div class="qa"><div class="q">কোনো ফাইলের উত্তর ভুল এলে কোথায় দেখবে?</div><div class="a">Web UI-র "What the bot read"-এ বট কোন ৫টি অংশ পড়েছে দেখা যায়; ভুল অংশ এলে সমস্যা retrieval-এ, সঠিক অংশ এসেও ভুল উত্তর হলে prompt/মডেলে।</div></div>
+<div class="qa"><div class="q">সবচেয়ে বড় শিক্ষা কী?</div><div class="a">অনুমান নয়, মেপে সিদ্ধান্ত: প্রতিটি পরিবর্তনের পর evaluation — এভাবেই মডেলের ভুল setting, prompt-এর পার্শ্বপ্রতিক্রিয়া ও মডেল বদলের সিদ্ধান্ত এসেছে।</div></div>

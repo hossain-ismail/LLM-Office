@@ -5,4 +5,4 @@ __pycache__/
 .env
 storage/
 .claude/worktrees/
-docs/guide_bn/guide_bn.html
+docs/*/build.html

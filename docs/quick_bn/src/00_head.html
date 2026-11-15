@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<title>Nodi Tech RAG Chatbot — সংক্ষিপ্ত সারাংশ (বাংলা)</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm 20mm 16mm;
+    @bottom-center { content: counter(page); font: 9pt "Kohinoor Bangla", sans-serif; color: #777; } }
+  :root { --ink: #1c2230; --muted: #5d6578; --accent: #1f4fd1; --soft: #eef2fd; --line: #d9dee8;
+          --warn: #8a4b00; --warn-soft: #fff4e2; --ok: #136c3a; --ok-soft: #e7f6ee; --code: #f4f6f9; }
+  * { box-sizing: border-box; }
+  body { margin: 0; color: var(--ink); font: 10.5pt/1.75 "Kohinoor Bangla", "Bangla Sangam MN", sans-serif; }
+  h1 { break-before: page; font-size: 19pt; line-height: 1.35; margin: 0 0 10pt; padding-bottom: 6pt;
+       border-bottom: 2.5pt solid var(--accent); color: var(--accent); }
+  h2 { font-size: 13.5pt; margin: 18pt 0 6pt; break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 14pt 0 4pt; break-after: avoid; color: #2a3350; }
+  p { margin: 0 0 7pt; }
+  ul, ol { margin: 0 0 8pt; padding-left: 18pt; }
+  li { margin-bottom: 3pt; }
+  code { font: 9pt "Menlo", "Kohinoor Bangla", monospace; background: var(--code); padding: 0 3pt; border-radius: 3pt; }
+  pre.code { font: 8.1pt/1.5 "Menlo", "Kohinoor Bangla", monospace; background: var(--code); border: 1pt solid var(--line);
+             border-left: 3pt solid var(--accent); border-radius: 4pt; padding: 7pt 9pt; margin: 4pt 0 10pt;
+             white-space: pre-wrap; overflow-wrap: anywhere; }
+  pre.diagram { font: 8.4pt/1.45 "Menlo", "Kohinoor Bangla", monospace; background: #fbfcfe; border: 1pt dashed var(--line);
+                padding: 8pt 10pt; white-space: pre-wrap; break-inside: avoid; margin: 4pt 0 10pt; }
+  table { width: 100%; border-collapse: collapse; margin: 4pt 0 12pt; font-size: 9.6pt; break-inside: auto; }
+  th, td { border: 1pt solid var(--line); padding: 4pt 6pt; text-align: left; vertical-align: top; }
+  th { background: var(--soft); }
+  tr { break-inside: avoid; }
+  .box { border-radius: 5pt; padding: 8pt 11pt; margin: 6pt 0 12pt; break-inside: avoid; }
+  .box > :last-child { margin-bottom: 0; }
+  .why { background: var(--soft); border-left: 4pt solid var(--accent); }
+  .warn { background: var(--warn-soft); border-left: 4pt solid var(--warn); }
+  .ok { background: var(--ok-soft); border-left: 4pt solid var(--ok); }
+  .box b.label { display: block; margin-bottom: 2pt; }
+  .cover { height: 250mm; display: flex; flex-direction: column; justify-content: center; }
+  .cover h1 { break-before: auto; border: 0; font-size: 28pt; color: var(--ink); margin-bottom: 6pt; }
+  .cover .sub { font-size: 14pt; color: var(--accent); margin-bottom: 26pt; }
+  .cover .meta { color: var(--muted); font-size: 10.5pt; }
+  .toc ol { columns: 1; }
+  .toc li { margin-bottom: 2pt; }
+  .qa { margin: 0 0 7pt; break-inside: avoid; }
+  .qa .q { font-weight: 700; }
+  .qa .q::before { content: "প্রশ্ন: "; color: var(--accent); }
+  .qa .a::before { content: "উত্তর: "; font-weight: 700; color: var(--ok); }
+  .muted { color: var(--muted); }
+  .step { font-weight: 700; color: var(--accent); }
+</style>
+</head>
+<body>
