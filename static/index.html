@@ -336,7 +336,7 @@
     { id: "rerank", name: "Reranker", tech: "bge-reranker-v2-m3 cross-encoder · reads question + chunk · top 5" },
     { id: "current", name: "Prefer current", tech: "superseded documents go last" },
     { id: "tool", name: "Tool routing", tech: "calculate_expense_approval · only if the question has a number" },
-    { id: "prompt", name: "Prompt builder", tech: "8 rules + last 6 turns + 5 passages + question" },
+    { id: "prompt", name: "Prompt builder", tech: "system rules (private) + last 6 turns + 5 passages + question" },
     { id: "generate", name: "LLM answer", tech: "qwen3.5:4b via Ollama · writes token by token" },
     { id: "done", name: "Answer delivered", tech: "streamed to the browser · saved to memory" },
   ];
@@ -351,7 +351,7 @@
     rerank: "A cross-encoder reads the question and each candidate together, which is much more accurate than comparing two separate vectors, but slower, so it only re-scores the top 20. The lines show who moved.",
     current: "Relevance models cannot tell an old rule from a new one. A simple rule in code moves chunks from SUPERSEDED documents after the current ones, so the LLM reads the current handbook first.",
     tool: "Some answers need exact rules, not reading. If the question has a number, the LLM may ask to run calculate_expense_approval; our Python code runs it and its result is added to the prompt.",
-    prompt: "Everything the LLM will see, in one text: the rules, the conversation so far, the 5 passages fenced in <document> tags, a reminder, and the question. The bar shows where the tokens go.",
+    prompt: "Everything the LLM will see, in one text: the system rules, the conversation so far, the 5 passages fenced in <document> tags, a reminder, and the question. The bar shows where the tokens go. The system rules themselves are never sent to the browser; only their size is shown.",
     generate: "The LLM first reads the whole prompt (fast, all at once), then writes the answer one token at a time (slower). Temperature 0: it always picks the most likely next token, so answers are repeatable.",
     done: "The words reached the browser as they were written. The question and answer are saved in memory, so the next question can refer back to them.",
   };
@@ -509,6 +509,7 @@
 
   // Where the prompt's tokens go: rules, memory, documents, question, tool result.
   const PART_COLORS = { rules: "#2f5bea", memory: "#8e44ad", documents: "#1b873f", question: "#d97706", tool: "#0e7490" };
+  const PART_NAMES = { rules: "system rules (private)", memory: "memory", documents: "documents", question: "question", tool: "tool result" };
   function promptBar(parts) {
     const total = Object.values(parts).reduce((a, b) => a + b, 0) || 1;
     const bar = el("div", "stack"), legend = el("div", "stack-legend");
@@ -517,12 +518,12 @@
       piece.style.width = `${(100 * n) / total}%`;
       piece.style.background = PART_COLORS[name];
       piece.style.animationDelay = `${i * 120}ms`;
-      piece.title = `${name}: ≈${fmt(n)} tokens`;
+      piece.title = `${PART_NAMES[name]}: ≈${fmt(n)} tokens`;
       bar.appendChild(piece);
       const item = el("span");
       const swatch = el("i");
       swatch.style.background = PART_COLORS[name];
-      item.append(swatch, document.createTextNode(`${name} ≈${fmt(n)} (${Math.round((100 * n) / total)}%)`));
+      item.append(swatch, document.createTextNode(`${PART_NAMES[name]} ≈${fmt(n)} (${Math.round((100 * n) / total)}%)`));
       legend.appendChild(item);
     });
     const box = el("div");
