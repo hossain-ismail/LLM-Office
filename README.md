@@ -64,6 +64,16 @@ The page streams each answer as it is written. To check an answer against the of
 - **What the bot read** under each answer: the 5 passages it was given, with file, section and
   relevance score. It also shows how a follow-up was understood, and the calculator result when the
   expense-approval tool was used.
+- **How your question is answered** (right panel, or the *Flow* button on smaller screens): an
+  animated flow chart of the pipeline. Each stage lights up as the server finishes it (browser →
+  FastAPI → rewriter → embedding → vector search and BM25 → RRF → reranker → prefer current → tool
+  routing → prompt → LLM → answer), with its real time and what it found, such as the top results
+  at each stage and how the reranker reordered them. *Replay* plays the last question again.
+- **Token usage**, as the models report it: a pill on every stage that uses tokens (query rewriter,
+  embedding, reranker, tool routing, prompt, LLM answer), a line under each answer with that
+  question's total, and a running total for the conversation. The prompt size before sending, and
+  the tool routing call when it stops at its first word, are marked "≈" (estimated).
+  The page asks for this with `"trace": true` in `POST /api/chat`; other clients don't get it.
 
 **Run one thing at a time.** Qdrant runs inside the Python process (local mode) and allows only
 one process to open the index, so stop the server (Ctrl+C) before running the scripts below.

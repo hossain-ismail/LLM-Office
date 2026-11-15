@@ -8,13 +8,13 @@
   :root {
     --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #6b7385; --accent: #2f5bea;
     --accent-soft: #e8eefd; --user-text: #ffffff; --border: #e2e5eb; --error: #c62828;
-    --warn: #9a5b00; --warn-soft: #fff3df; --code: #f1f3f6;
+    --warn: #9a5b00; --warn-soft: #fff3df; --code: #f1f3f6; --ok: #1b873f; --ok-soft: #e6f4ea;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #12151c; --panel: #1b1f29; --text: #e6e8ee; --muted: #9098aa; --accent: #3d66f0;
       --accent-soft: #232c45; --user-text: #ffffff; --border: #2a303d; --error: #ef6b6b;
-      --warn: #f0b45a; --warn-soft: #3a2c14; --code: #151922;
+      --warn: #f0b45a; --warn-soft: #3a2c14; --code: #151922; --ok: #4cc27a; --ok-soft: #173324;
     }
   }
   * { box-sizing: border-box; }
@@ -56,6 +56,7 @@
   .user { align-self: flex-end; background: var(--accent); color: var(--user-text); white-space: pre-wrap; }
   .bot { align-self: flex-start; background: var(--panel); border: 1px solid var(--border); }
   .bot.pending .text::after { content: "▍"; animation: blink 1s steps(1) infinite; }
+  .bot.pending .text:empty::before { content: "Searching the office documents…"; color: var(--muted); }
   .bot.error .text { color: var(--error); }
   @keyframes blink { 50% { opacity: 0; } }
   .cited { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 12px; color: var(--muted); }
@@ -93,6 +94,62 @@
   .viewer-head p { margin: 2px 0 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
   #viewer-text { margin: 0; padding: 16px; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 13px/1.6 ui-monospace, SFMono-Regular, Menlo, "Noto Sans Bengali", monospace; }
 
+  /* Flow chart: how the question travels through the pipeline */
+  .flow { width: 430px; flex-shrink: 0; border-left: 1px solid var(--border); background: var(--panel); overflow-y: auto; padding: 12px 14px 20px; }
+  .flow-head { display: flex; align-items: center; gap: 8px; }
+  .flow-head h2 { flex: 1; margin: 4px 0; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  #close-flow, #toggle-flow { display: none; }
+  .flow-total { margin: 2px 0 2px; font-size: 12px; color: var(--muted); min-height: 18px; }
+  .flow-session { margin: 0 0 8px; font-size: 12px; color: var(--ok); font-weight: 600; min-height: 16px; }
+  .usage { margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+  .usage b { color: var(--ok); font-weight: 600; }
+  .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--muted); margin-bottom: 10px; }
+  .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; background: var(--border); }
+  .legend .l-run::before { background: var(--accent); }
+  .legend .l-done::before { background: var(--ok); }
+  .legend .l-skip::before { background: transparent; border: 1px dashed var(--muted); }
+  .node { position: relative; border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px 8px 40px; background: var(--panel); transition: border-color .3s, background .3s, opacity .3s; }
+  .node .num { position: absolute; left: 10px; top: 9px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 600; background: var(--code); color: var(--muted); transition: background .3s, color .3s; }
+  .node .name { font-weight: 600; font-size: 13.5px; }
+  .node .tok { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 600; background: var(--ok-soft); color: var(--ok); vertical-align: 1px; }
+  .node .tok:empty { display: none; }
+  .node .ms { float: right; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .node .tech { font-size: 11.5px; color: var(--muted); }
+  .node .detail { margin-top: 4px; font-size: 12px; overflow-wrap: anywhere; }
+  .node .detail:empty { display: none; }
+  .node.idle { opacity: .55; }
+  .node.active { border-color: var(--accent); background: var(--accent-soft); opacity: 1; animation: pulse 1.1s ease-in-out infinite; }
+  .node.active .num { background: var(--accent); color: #fff; }
+  .node.done { border-color: var(--ok); opacity: 1; }
+  .node.done .num { background: var(--ok); color: #fff; }
+  .node.done .num::after { content: "✓"; position: absolute; }
+  .node.done .num span { visibility: hidden; }
+  .node.skipped { border-style: dashed; opacity: .75; }
+  .node.skipped .num { background: transparent; border: 1px dashed var(--muted); }
+  .node.failed { border-color: var(--error); opacity: 1; }
+  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 rgb(47 91 234 / .35); } 50% { box-shadow: 0 0 0 6px rgb(47 91 234 / 0); } }
+  .hits { margin: 4px 0 0; padding-left: 16px; font-size: 11.5px; }
+  .hits li { margin: 2px 0; }
+  .hits .src { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+  .hits .meta { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .hits .move { color: var(--ok); margin-left: 4px; }
+  .hits .badge { margin-left: 4px; font-size: 9.5px; }
+  .edge { position: relative; height: 18px; margin: 0 auto; width: 2px; background: var(--border); transition: background .3s; }
+  .edge.done { background: var(--ok); }
+  .edge.live { background: var(--accent); }
+  .edge.live::after { content: ""; position: absolute; left: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: travel .6s linear infinite; }
+  @keyframes travel { from { top: -4px; } to { top: 14px; } }
+  .branches { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; border: 1px dashed var(--border); border-radius: 12px; padding: 22px 6px 6px; position: relative; }
+  .branches::before { content: "Two searches, merged next"; position: absolute; top: 4px; left: 0; right: 0; text-align: center; font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+  .branches .node { padding-left: 36px; min-width: 0; }
+  .branches .node .num { left: 8px; }
+
+  @media (max-width: 1180px) {
+    #toggle-flow, #close-flow { display: inline-block; }
+    .flow { display: none; position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); z-index: 6; box-shadow: -8px 0 24px rgb(0 0 0 / .18); }
+    body.flow-open .flow { display: block; }
+  }
+
   @media (max-width: 860px) {
     #toggle-docs, #close-docs { display: inline-block; }
     aside { display: none; position: fixed; inset: 0; width: auto; z-index: 5; border-right: 0; }
@@ -107,6 +164,7 @@
     <p>Answers come only from the office documents. Open a document, or expand "What the bot read", to check an answer.</p>
   </div>
   <button id="toggle-docs" class="secondary" aria-controls="documents">Documents</button>
+  <button id="toggle-flow" class="secondary" aria-controls="flow">Flow</button>
   <button id="new-chat" class="secondary">New chat</button>
 </header>
 
@@ -126,6 +184,18 @@
       <button id="send" class="primary">Send</button>
     </form>
   </div>
+
+  <aside id="flow" class="flow" aria-label="How your question is answered">
+    <div class="flow-head">
+      <h2>How your question is answered</h2>
+      <button id="replay-flow" class="secondary" disabled title="Play the last question's flow again">Replay</button>
+      <button id="close-flow" class="secondary">Close</button>
+    </div>
+    <p class="flow-total" id="flow-total">Ask a question to watch it travel through the system.</p>
+    <p class="flow-session" id="flow-session"></p>
+    <div class="legend"><span>waiting</span><span class="l-run">running</span><span class="l-done">done</span><span class="l-skip">skipped</span></div>
+    <div id="flow-chart"></div>
+  </aside>
 </div>
 
 <dialog id="viewer" aria-labelledby="viewer-title">
@@ -216,6 +286,238 @@
   $("toggle-docs").addEventListener("click", () => document.body.classList.add("docs-open"));
   $("close-docs").addEventListener("click", () => document.body.classList.remove("docs-open"));
 
+  // --- Flow chart: each stage lights up as the server reports it (POST /api/chat with trace) ---
+
+  const FLOW = [
+    { id: "client", name: "Browser", tech: "POST /api/chat · reads the NDJSON stream" },
+    { id: "receive", name: "FastAPI server", tech: "rag/api.py · checks input, finds the session memory" },
+    { id: "rewrite", name: "Query rewriter", tech: "qwen3.5 LLM · turns a follow-up into a standalone question" },
+    { id: "embed", name: "Embedding", tech: "bge-m3 via Ollama · question → 1024 numbers", lane: "left" },
+    { id: "vector", name: "Vector search", tech: "Qdrant · nearest meaning (cosine) · top 20", lane: "left" },
+    { id: "bm25", name: "Keyword search", tech: "BM25 · exact words and codes · top 20", lane: "right" },
+    { id: "rrf", name: "RRF fusion", tech: "merges both lists: score = Σ 1 / (60 + rank)" },
+    { id: "rerank", name: "Reranker", tech: "bge-reranker-v2-m3 cross-encoder · reads question + chunk · top 5" },
+    { id: "current", name: "Prefer current", tech: "superseded documents go last" },
+    { id: "tool", name: "Tool routing", tech: "calculate_expense_approval · only if the question has a number" },
+    { id: "prompt", name: "Prompt builder", tech: "8 rules + last 6 turns + 5 passages + question" },
+    { id: "generate", name: "LLM answer", tech: "qwen3.5:4b via Ollama · writes token by token" },
+    { id: "done", name: "Answer delivered", tech: "streamed to the browser · saved to memory" },
+  ];
+  const ORDER = FLOW.map((n) => n.id);
+  const nodes = {}, edges = {};
+
+  function buildFlowChart() {
+    const chart = $("flow-chart");
+    const branches = el("div", "branches"), left = el("div"), right = el("div");
+    branches.append(left, right);
+    FLOW.forEach((n, i) => {
+      const node = el("div", "node idle");
+      const num = el("div", "num");
+      num.appendChild(el("span", "", String(i + 1)));
+      const name = el("div", "name", n.name);
+      name.appendChild(el("span", "tok"));
+      node.append(num, el("span", "ms"), name, el("div", "tech", n.tech), el("div", "detail"));
+      nodes[n.id] = node;
+      const target = n.lane === "left" ? left : n.lane === "right" ? right : chart;
+      // An arrow leads into every node; the two search branches share the arrow into the group.
+      if (n.id === "embed") { chart.append(edges.embed = el("div", "edge"), branches); edges.bm25 = edges.embed; }
+      else if (n.id === "vector") left.append(edges.vector = el("div", "edge"));
+      else if (i > 0 && !n.lane) chart.append(edges[n.id] = el("div", "edge"));
+      target.append(node);
+    });
+  }
+
+  function hitList(items, scoreLabel, withMove = false) {
+    const list = el("ol", "hits");
+    items.forEach((h, i) => {
+      // Line 1: the file (click to open it); line 2: section, score, and how far the reranker moved it.
+      const li = el("li");
+      const link = el("button", "link src", h.source);
+      link.type = "button";
+      link.title = h.source;
+      link.addEventListener("click", () => openDocument(h.source));
+      const meta = el("div", "meta",
+        `${h.section ? h.section + " · " : ""}${scoreLabel} ${Number(h.score).toFixed(scoreLabel === "RRF" ? 4 : 2)}`);
+      if (withMove && h.from_rank) {
+        const moved = h.from_rank - (i + 1);
+        meta.appendChild(el("span", "move", moved > 0 ? `↑ from #${h.from_rank}` : moved < 0 ? `↓ from #${h.from_rank}` : "(same place)"));
+      }
+      meta.appendChild(badge(h.superseded));
+      li.append(link, meta);
+      list.appendChild(li);
+    });
+    return list;
+  }
+
+  const fmt = (n) => Number(n || 0).toLocaleString("en-US");
+
+  // The token pill for a stage: what it read (in) and wrote (out), as the models reported it.
+  function tokenPill(id, d) {
+    const u = d.usage;
+    switch (id) {
+      case "rewrite": case "generate":
+        return u ? `${fmt(u.prompt_tokens)} → ${fmt(u.completion_tokens)} tok` : "";
+      case "tool": return u ? (u.estimated ? `≈${fmt(u.prompt_tokens)} tok` : `${fmt(u.prompt_tokens)} → ${fmt(u.completion_tokens)} tok`) : "";
+      case "embed": return `${fmt(d.tokens)} tok`;
+      case "rerank": return `${fmt(d.tokens)} tok`;
+      case "prompt": return `≈${fmt(d.approx_tokens)} tok`;
+    }
+    return "";
+  }
+
+  function tokenLine(id, d) {
+    const u = d.usage;
+    switch (id) {
+      case "rewrite": return u ? `LLM tokens: ${fmt(u.prompt_tokens)} read → ${fmt(u.completion_tokens)} written` : null;
+      case "embed": return `Tokens embedded: ${fmt(d.tokens)}`;
+      case "rerank":
+        return `Tokens read: ${fmt(d.tokens)} across ${d.candidates} question + chunk pairs` +
+               (d.truncated ? ` (${d.truncated} pair(s) cut at ${d.max_tokens})` : ` (each under ${d.max_tokens})`);
+      case "tool":
+        if (!u) return null;
+        return u.estimated
+          ? `LLM tokens: ≈${fmt(u.prompt_tokens)} read (estimate: the call stopped at its first word, before Ollama counted)`
+          : `LLM tokens: ${fmt(u.prompt_tokens)} read → ${fmt(u.completion_tokens)} written`;
+      case "prompt": return "Estimate before sending (~4 characters per token); the exact count is on the LLM answer";
+    }
+    return null;
+  }
+
+  // What each stage found, from the server's step data (all of it real, nothing simulated).
+  function describe(id, d) {
+    switch (id) {
+      case "client": return [`Sent: "${d.question}"`];
+      case "receive": return [`Session memory: ${d.history_turns} earlier turn(s)`];
+      case "rewrite":
+        if (d.skipped) return ["First question: nothing to rewrite"];
+        return [d.rewritten === d.original ? "Already standalone: kept as is" : `Searching for: "${d.rewritten}"`];
+      case "embed": return [`${d.dims} numbers: [${d.preview.join(", ")}, …]`];
+      case "vector": return [`${d.count} chunks by meaning. Top:`, hitList(d.top, "cosine")];
+      case "bm25":
+        return [`Words: ${d.tokens.join(" · ") || "(none)"}`,
+                d.count ? hitList(d.top, "BM25") : "No chunk shares a word with the question"];
+      case "rrf": return [`${d.count} unique chunks; ${d.in_both} found by both searches. Top:`, hitList(d.top, "RRF")];
+      case "rerank": return [`Re-read ${d.candidates} candidates; best 5:`, hitList(d.top, "score", true)];
+      case "current":
+        return [d.moved_down ? `${d.moved_down} superseded chunk(s) moved to the end. Final 5 sent to the LLM:`
+                             : "No superseded chunk in the top 5. Final 5 sent to the LLM:", hitList(d.top, "score")];
+      case "tool":
+        if (d.skipped) return ["No number in the question: no tool needed"];
+        if (!d.calls.length) return ["The model decided no tool is needed"];
+        return d.calls.map((c) => `${c.name}(${JSON.stringify(c.arguments)}) → ${c.result.conclusion || c.result.error}`);
+      case "prompt":
+        return [`${d.messages} messages · ≈${fmt(d.approx_tokens)} tokens · ${d.passages} passages · ${d.history_turns} earlier turn(s)`];
+      case "generate": return [d.text];
+      case "done": return [d.text];
+    }
+    return [];
+  }
+
+  function setNode(id, state, ms, data) {
+    const node = nodes[id];
+    node.className = `node ${state}`;
+    node.querySelector(".ms").textContent = ms === undefined ? "" : ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+    if (data) {
+      const line = tokenLine(id, data);
+      node.querySelector(".detail").replaceChildren(
+        ...describe(id, data).map((part) => typeof part === "string" ? el("div", "", part) : part),
+        ...(line ? [el("div", "usage", line)] : []));
+      node.querySelector(".tok").textContent = tokenPill(id, data);
+    } else {
+      node.querySelector(".tok").textContent = "";
+    }
+    const edge = edges[id];
+    if (edge) edge.className = `edge ${state === "active" ? "live" : state === "idle" ? "" : "done"}`;
+  }
+
+  // Steps arrive faster than the eye can follow (BM25 takes under 1 ms), so they play from a
+  // queue with a short minimum display time. The answer in the chat never waits for this.
+  const flow = {
+    queue: [], playing: false, run: [], last: [],
+    play(action, hold = 380) {
+      this.queue.push([action, hold]);
+      if (!this.playing) this.drain();
+    },
+    async drain() {
+      this.playing = true;
+      while (this.queue.length) {
+        const [action, hold] = this.queue.shift();
+        action();
+        await new Promise((resolve) => setTimeout(resolve, hold));
+      }
+      this.playing = false;
+    },
+    activateAfter(id) {
+      const next = ORDER[ORDER.indexOf(id) + 1];
+      if (next && nodes[next].classList.contains("idle")) setNode(next, "active");
+    },
+    record(kind, ...args) { this.run.push([kind, args]); this[kind](...args); },
+    start(question) {
+      this.queue = [];
+      ORDER.forEach((id) => setNode(id, "idle"));
+      Object.values(nodes).forEach((n) => n.querySelector(".detail").replaceChildren());
+      $("flow-total").textContent = "Running…";
+      this.play(() => setNode("client", "active"), 250);
+      this.play(() => { setNode("client", "done", undefined, { question }); setNode("receive", "active"); });
+    },
+    step(id, ms, data) {
+      this.play(() => {
+        const skipped = (id === "rewrite" || id === "tool") && data.skipped;
+        setNode(id, skipped ? "skipped" : "done", ms, data);
+        this.activateAfter(id);
+      });
+    },
+    finish(stats) {
+      this.play(() => {
+        setNode("generate", "done", stats.ms, { text: stats.text, usage: stats.usage });
+        setNode("done", "done", undefined, { text: "Saved to session memory (the server keeps the last 6 turns)" });
+        $("flow-total").textContent = `Total ${(stats.total / 1000).toFixed(1)} s · ${usageSummary(stats.tokens)}`;
+      });
+    },
+    fail(message) {
+      this.play(() => {
+        const id = ORDER.find((n) => nodes[n].classList.contains("active")) || "client";
+        setNode(id, "failed");
+        nodes[id].querySelector(".detail").textContent = message;
+        $("flow-total").textContent = "Stopped by an error";
+      });
+    },
+  };
+
+  // Tokens one question used, added up from the steps and the answer.
+  function newTally() { return { llmIn: 0, llmOut: 0, estimated: false, embed: 0, rerank: 0 }; }
+  function addStep(tally, id, d) {
+    if (d.usage) { tally.llmIn += d.usage.prompt_tokens || 0; tally.llmOut += d.usage.completion_tokens || 0;
+                   tally.estimated ||= Boolean(d.usage.estimated); }
+    if (id === "embed") tally.embed += d.tokens || 0;
+    if (id === "rerank") tally.rerank += d.tokens || 0;
+  }
+  function usageSummary(t) {
+    return `LLM ${t.estimated ? "≈" : ""}${fmt(t.llmIn + t.llmOut)} tokens (${fmt(t.llmIn)} in · ${fmt(t.llmOut)} out)` +
+           ` · embedding ${fmt(t.embed)} · reranker ${fmt(t.rerank)}`;
+  }
+  const conversation = { questions: 0, llm: 0, all: 0 };
+  function showConversationTotal() {
+    $("flow-session").textContent = conversation.questions
+      ? `This conversation: ${fmt(conversation.llm)} LLM tokens (${fmt(conversation.all)} including embedding and reranker) over ${conversation.questions} question(s)`
+      : "";
+  }
+
+  // Live token counter on the LLM node; not queued, so it moves while the answer streams.
+  function showGenerating(count, firstTokenMs) {
+    nodes.generate.querySelector(".detail").textContent =
+      `${count} pieces so far · first words after ${(firstTokenMs / 1000).toFixed(1)} s`;
+  }
+
+  $("replay-flow").addEventListener("click", () => {
+    const run = flow.last;
+    flow.run = [];
+    for (const [kind, args] of run) flow.record(kind, ...args);
+    flow.last = flow.run;
+  });
+  $("toggle-flow").addEventListener("click", () => document.body.classList.add("flow-open"));
+  $("close-flow").addEventListener("click", () => document.body.classList.remove("flow-open"));
+
   // --- Chat ---
 
   function scrollDown() { messages.scrollTop = messages.scrollHeight; }
@@ -291,13 +593,18 @@
     bubble.appendChild(answerText);
     messages.appendChild(bubble);
     scrollDown();
-    let answer = "", context = null;
+    let answer = "", context = null, pieces = 0, firstTokenMs = 0, sawStep = false, answerUsage = {};
+    const tally = newTally();
+    const sentAt = performance.now();
+    flow.run = [];
+    flow.record("start", question);
+    $("replay-flow").disabled = true;
 
     try {
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ session_id: sessionId, message: question }),
+        body: JSON.stringify({ session_id: sessionId, message: question, trace: true }),
       });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
 
@@ -313,25 +620,55 @@
         buffer = lines.pop();
         for (const line of lines.filter(Boolean)) {
           const e = JSON.parse(line);
-          if (e.type === "sources") context = e;
-          else if (e.type === "token") { answer += e.text; answerText.textContent = answer; scrollDown(); }
+          if (e.type === "step") { sawStep = true; addStep(tally, e.id, e.data); flow.record("step", e.id, e.ms, e.data); }
+          else if (e.type === "done") answerUsage = e.usage || {};
+          else if (e.type === "sources") {
+            context = e;
+            if (!sawStep) $("flow-total").textContent = "This server sends no stage details: restart it to load the latest code.";
+          }
+          else if (e.type === "token") {
+            if (!pieces++) firstTokenMs = performance.now() - sentAt;
+            answer += e.text; answerText.textContent = answer; scrollDown();
+            showGenerating(pieces, firstTokenMs);
+          }
           else if (e.type === "error") throw new Error(e.message);
         }
       }
       showCited(bubble, answer);
       if (context) showContext(bubble, question, context);
+      addStep(tally, "generate", { usage: answerUsage });
+      const total = performance.now() - sentAt, writing = total - firstTokenMs;
+      const written = answerUsage.completion_tokens || pieces;
+      flow.record("finish", {
+        ms: Math.round(writing), total, usage: answerUsage, tokens: { ...tally },
+        text: `${fmt(answerUsage.prompt_tokens)} tokens read (the whole prompt) → ${fmt(written)} written in ` +
+              `${(writing / 1000).toFixed(1)} s (${(written / Math.max(writing / 1000, 0.1)).toFixed(0)} tokens/s) · ` +
+              `first words after ${(firstTokenMs / 1000).toFixed(1)} s`,
+      });
+      const usageLine = el("div", "usage", "Tokens for this answer: ");
+      usageLine.append(el("b", "", usageSummary(tally)));
+      bubble.appendChild(usageLine);
+      conversation.questions += 1;
+      conversation.llm += tally.llmIn + tally.llmOut;
+      conversation.all += tally.llmIn + tally.llmOut + tally.embed + tally.rerank;
+      showConversationTotal();
     } catch (error) {
       bubble.classList.add("error");
       answerText.textContent = answer + (answer ? "\n\n" : "") + explain(error);
+      flow.record("fail", explain(error));
     } finally {
       bubble.classList.remove("pending");
       send.disabled = false;
+      flow.last = flow.run;
+      $("replay-flow").disabled = false;
       input.focus();
     }
   });
 
   $("new-chat").addEventListener("click", () => {
     sessionId = crypto.randomUUID();  // the server starts a fresh 6-turn memory for a new id
+    Object.assign(conversation, { questions: 0, llm: 0, all: 0 });
+    showConversationTotal();
     showWelcome();
     input.focus();
   });
@@ -340,6 +677,7 @@
     messages.replaceChildren(el("div", "msg bot error", SERVER_HELP));
     form.querySelector("button").disabled = true;
   } else {
+    buildFlowChart();
     loadDocuments();
     showWelcome();
   }

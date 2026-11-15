@@ -25,6 +25,11 @@ class FakeRetriever:
         self.queries.append(question)
         return [result("handbook.md", "Annual leave is 18 days.")]
 
+    def search_steps(self, question, k=5):
+        results = self.search(question, k)
+        yield {"id": "vector", "ms": 1, "data": {"top": [{"source": "handbook.md"}]}}
+        return results
+
 
 class FakeLLM:
     """Records every prompt; the rewrite call returns a fixed standalone question.
@@ -34,17 +39,21 @@ class FakeLLM:
         self.rewrite_calls, self.routing_calls, self.answer_calls = [], [], []
         self._rewrite, self._answer, self._tool_round = rewrite, answer, tool_round
 
-    def chat(self, messages):
+    def chat(self, messages, usage=None):
         self.rewrite_calls.append(messages)
+        if usage is not None:
+            usage.update(prompt_tokens=50, completion_tokens=8)
         return self._rewrite
 
-    def stream(self, messages, tools=None):
+    def stream(self, messages, tools=None, usage=None):
         if tools:
             self.routing_calls.append((messages, tools))
             yield from self._tool_round
         else:
             self.answer_calls.append(messages)
             yield from self._answer
+            if usage is not None:  # like Ollama: counts arrive when the stream ends
+                usage.update(prompt_tokens=900, completion_tokens=12)
 
 
 @pytest.fixture
@@ -202,13 +211,48 @@ def test_api_streams_sources_then_tokens_then_done(parts):
     assert events[0]["sources"][0]["text"] == "Annual leave is 18 days."  # what the model read
     assert events[0]["tools"] == []
     assert [e["text"] for e in events if e["type"] == "token"] == ["No", " [pricing.md]"]
-    assert events[-1] == {"type": "done"}
+    assert events[-1] == {"type": "done", "usage": {"prompt_tokens": 900, "completion_tokens": 12}}
+
+
+def test_api_streams_pipeline_steps_before_the_answer_only_when_traced(parts):
+    _, _, engine = parts
+    with client_for(engine) as client:
+        traced = read_events(client.post("/api/chat", json={"session_id": "t", "message": "Leave?", "trace": True}))
+        plain = read_events(client.post("/api/chat", json={"session_id": "p", "message": "Leave?"}))
+
+    steps = [e["id"] for e in traced if e["type"] == "step"]
+    assert steps == ["receive", "rewrite", "vector", "tool", "prompt"]  # the fake retriever reports one step
+    assert traced[len(steps)]["type"] == "sources"
+    assert next(e for e in traced if e["type"] == "step" and e["id"] == "tool")["data"]["skipped"] is True
+    assert all(e["type"] != "step" for e in plain)
+
+
+def test_token_usage_is_reported_for_the_rewrite_the_routing_and_the_answer():
+    retriever, fake = FakeRetriever(), FakeLLM(rewrite="Can I carry 5 annual leave days forward?")
+    engine, session = ChatEngine(retriever, chat_fn=fake.chat, stream_fn=fake.stream), ChatSession()
+    session.add("How much annual leave?", "18 days")
+
+    steps = engine.ask_steps(session, "Can I carry 5 days forward?")
+    by_id = {}
+    while True:
+        try:
+            s = next(steps)
+            by_id[s["id"]] = s["data"]
+        except StopIteration as finished:
+            reply = finished.value
+            break
+    "".join(reply.tokens)
+
+    assert by_id["rewrite"]["usage"] == {"prompt_tokens": 50, "completion_tokens": 8}
+    # The fake routing call answers in text, so routing stops early and the count is an estimate.
+    assert by_id["tool"]["usage"]["estimated"] is True and by_id["tool"]["usage"]["prompt_tokens"] > 0
+    assert reply.usage == {"prompt_tokens": 900, "completion_tokens": 12}
 
 
 def test_api_reports_errors_as_an_event(parts):
     retriever, _, _ = parts
 
-    def broken_stream(messages, tools=None):
+    def broken_stream(messages, tools=None, usage=None):
         raise ConnectionError("ollama down")
         yield
 

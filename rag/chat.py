@@ -1,12 +1,14 @@
 """The chat pipeline: rewrite follow-up -> retrieve -> build prompt -> stream answer -> remember."""
+import json
 import re
+import time
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, field
 
 from rag import llm
 from rag.prompts import build_answer_messages, build_rewrite_messages
-from rag.retrieval import Retriever, SearchResult
+from rag.retrieval import Retriever, SearchResult, Step, run_steps, step
 from rag.tools import TOOLS, tool_messages
 
 MAX_TURNS = 6  # brief: keep the last 6 turns (user question + assistant answer each)
@@ -38,6 +40,7 @@ class Reply:
     sources: list[SearchResult]
     tokens: Iterator[str]  # the answer, streamed; the turn is saved to the session once it is fully consumed
     tool_calls: list[llm.ToolCall] = field(default_factory=list)
+    usage: dict = field(default_factory=dict)  # the answer's token counts, filled when tokens is consumed
 
 
 class ChatEngine:
@@ -51,12 +54,12 @@ class ChatEngine:
         self._chat = chat_fn
         self._stream = stream_fn
 
-    def rewrite(self, session: ChatSession, question: str) -> str:
+    def rewrite(self, session: ChatSession, question: str, usage: dict | None = None) -> str:
         """Turn a follow-up ("Does it have SSO?") into a standalone question for retrieval.
         The first message has nothing to refer back to, so it skips the extra LLM call."""
         if not session.turns:
             return question
-        rewritten = self._chat(build_rewrite_messages(session.history_messages(), question)).strip()
+        rewritten = self._chat(build_rewrite_messages(session.history_messages(), question), usage=usage).strip()
         # The model sometimes translates a Bangla message into English. The answer would then come
         # back in English, so a rewrite that changes the language is discarded. (Retrieval does not
         # need the translation: the embeddings are multilingual.)
@@ -64,7 +67,7 @@ class ChatEngine:
             return question
         return rewritten
 
-    def tool_calls(self, search_query: str) -> list[llm.ToolCall]:
+    def tool_calls(self, search_query: str, usage: dict | None = None) -> list[llm.ToolCall]:
         """Routing step: show the model only the question and the tool descriptions, and collect
         the tools it asks for. With the documents in view, the 4B model reasons from the policy text
         itself and skips the tool. Text means no tool is needed, so we stop at its first piece.
@@ -72,7 +75,7 @@ class ChatEngine:
         if not DIGIT.search(search_query):
             return []
         calls = []
-        stream = self._stream([{"role": "user", "content": search_query}], tools=TOOLS)
+        stream = self._stream([{"role": "user", "content": search_query}], tools=TOOLS, usage=usage)
         for piece in stream:
             if not isinstance(piece, llm.ToolCall):
                 break
@@ -81,18 +84,45 @@ class ChatEngine:
         return calls
 
     def ask(self, session: ChatSession, question: str) -> Reply:
-        search_query = self.rewrite(session, question)
-        results = self.retriever.search(search_query, k=TOP_K)
+        return run_steps(self.ask_steps(session, question))
+
+    def ask_steps(self, session: ChatSession, question: str) -> Generator[Step, None, Reply]:
+        """ask(), reporting each stage as it finishes (for the web UI's live flow chart)."""
+        started = time.perf_counter()
+        yield step("receive", started, question=question, history_turns=len(session.turns))
+
+        started, usage = time.perf_counter(), {}
+        search_query = self.rewrite(session, question, usage=usage)
+        yield step("rewrite", started, skipped=not session.turns, original=question, rewritten=search_query,
+                   usage=usage or None)
+
+        results = yield from self.retriever.search_steps(search_query, k=TOP_K)
         messages = build_answer_messages(session.history_messages(), question, results, search_query)
 
-        calls = self.tool_calls(search_query)
+        started, usage = time.perf_counter(), {}
+        calls = self.tool_calls(search_query, usage=usage)
         messages += tool_messages(calls)
+        results_seen = [json.loads(m["content"]) for m in messages if m["role"] == "tool"]
+        routed = bool(DIGIT.search(search_query))
+        if routed and not usage:
+            # Routing stopped at the first word of text, before Ollama sent its counts: estimate the
+            # prompt (question + tool description) at ~4 characters per token.
+            usage = {"prompt_tokens": (len(json.dumps(TOOLS)) + len(search_query)) // 4, "completion_tokens": 1,
+                     "estimated": True}
+        yield step("tool", started, skipped=not routed, usage=usage or None, calls=[
+            {"name": c.name, "arguments": c.arguments, "result": r} for c, r in zip(calls, results_seen)])
+
+        chars = sum(len(m["content"]) for m in messages)
+        yield step("prompt", time.perf_counter(), messages=len(messages), history_turns=len(session.turns),
+                   passages=len(results), approx_tokens=chars // 4)
+
+        answer_usage: dict = {}
 
         def tokens() -> Iterator[str]:
             parts = []
-            for token in self._stream(messages):
+            for token in self._stream(messages, usage=answer_usage):
                 parts.append(token)
                 yield token
             session.add(question, "".join(parts))  # not reached if the client disconnects mid-answer
 
-        return Reply(search_query=search_query, sources=results, tokens=tokens(), tool_calls=calls)
+        return Reply(search_query=search_query, sources=results, tokens=tokens(), tool_calls=calls, usage=answer_usage)

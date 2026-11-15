@@ -1,10 +1,11 @@
 """HTTP API and web page.
 
 POST /api/chat streams NDJSON: one JSON object per line, so the browser can show tokens as they arrive.
+    {"type": "step", "id": "rewrite", "ms": 812, "data": {...}}   (only with "trace": true; one per stage)
     {"type": "sources", "search_query": "...", "sources": [{"source", "section", "score", "text", "superseded"}, ...],
      "tools": [{"name", "arguments", "result"}, ...]}
     {"type": "token", "text": "..."}            (many)
-    {"type": "done"}   or   {"type": "error", "message": "..."}
+    {"type": "done", "usage": {"prompt_tokens", "completion_tokens"}}   or   {"type": "error", "message": "..."}
 
 GET /api/documents lists the office documents; GET /api/documents/{source} returns one as parsed text,
 so answers can be checked against what the company provided.
@@ -35,6 +36,7 @@ MAX_SESSIONS = 100  # in-memory conversations kept; the least recently used is d
 class ChatRequest(BaseModel):
     session_id: str = Field(min_length=1, max_length=100)
     message: str = Field(min_length=1, max_length=2000)
+    trace: bool = False  # also stream each pipeline stage as it finishes (the web UI's flow chart)
 
 
 class SessionStore:
@@ -54,6 +56,16 @@ class SessionStore:
 
 def _line(event: dict) -> str:
     return json.dumps(event, ensure_ascii=False) + "\n"
+
+
+def _stream_steps(steps):
+    """Send each pipeline step to the client as it happens; return the stage's final result."""
+    while True:
+        try:
+            step = next(steps)
+        except StopIteration as finished:
+            return finished.value
+        yield _line({"type": "step", **step})
 
 
 def create_app(engine: ChatEngine | None = None, documents: list[Document] | None = None) -> FastAPI:
@@ -105,7 +117,11 @@ def create_app(engine: ChatEngine | None = None, documents: list[Document] | Non
 
         def events() -> Iterator[str]:
             try:
-                reply = request.app.state.engine.ask(session, body.message)
+                engine = request.app.state.engine
+                if body.trace:
+                    reply = yield from _stream_steps(engine.ask_steps(session, body.message))
+                else:
+                    reply = engine.ask(session, body.message)
                 yield _line({
                     "type": "sources",
                     "search_query": reply.search_query,
@@ -120,7 +136,7 @@ def create_app(engine: ChatEngine | None = None, documents: list[Document] | Non
                 })
                 for token in reply.tokens:
                     yield _line({"type": "token", "text": token})
-                yield _line({"type": "done"})
+                yield _line({"type": "done", "usage": reply.usage})  # the answer's token counts
             except Exception:
                 logger.exception("chat request failed")
                 yield _line({"type": "error", "message": "Something went wrong. Is Ollama running?"})
