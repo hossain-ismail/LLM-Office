@@ -7,7 +7,7 @@ from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, field
 
 from rag import llm
-from rag.prompts import build_answer_messages, build_rewrite_messages
+from rag.prompts import build_answer_messages, build_rewrite_messages, format_documents
 from rag.retrieval import Retriever, SearchResult, Step, run_steps, step
 from rag.tools import TOOLS, tool_messages
 
@@ -98,6 +98,13 @@ class ChatEngine:
 
         results = yield from self.retriever.search_steps(search_query, k=TOP_K)
         messages = build_answer_messages(session.history_messages(), question, results, search_query)
+        documents_chars = len(format_documents(results))
+        prompt_parts = {  # characters per part of the prompt, before any tool result
+            "rules": len(messages[0]["content"]),
+            "memory": sum(len(m["content"]) for m in messages[1:-1]),
+            "documents": documents_chars,
+            "question": len(messages[-1]["content"]) - documents_chars,
+        }
 
         started, usage = time.perf_counter(), {}
         calls = self.tool_calls(search_query, usage=usage)
@@ -113,8 +120,10 @@ class ChatEngine:
             {"name": c.name, "arguments": c.arguments, "result": r} for c, r in zip(calls, results_seen)])
 
         chars = sum(len(m["content"]) for m in messages)
+        prompt_parts["tool"] = chars - sum(prompt_parts.values())
         yield step("prompt", time.perf_counter(), messages=len(messages), history_turns=len(session.turns),
-                   passages=len(results), approx_tokens=chars // 4)
+                   passages=len(results), approx_tokens=chars // 4,
+                   parts={name: size // 4 for name, size in prompt_parts.items()})
 
         answer_usage: dict = {}
 

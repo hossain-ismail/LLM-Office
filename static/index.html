@@ -102,6 +102,8 @@
   .flow-total { margin: 2px 0 2px; font-size: 12px; color: var(--muted); min-height: 18px; }
   .flow-session { margin: 0 0 8px; font-size: 12px; color: var(--ok); font-weight: 600; min-height: 16px; }
   .usage { margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+  .elapsed { margin-top: 6px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .elapsed b { color: var(--text); font-weight: 600; }
   .usage b { color: var(--ok); font-weight: 600; }
   .legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; color: var(--muted); margin-bottom: 10px; }
   .legend span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; background: var(--border); }
@@ -143,6 +145,39 @@
   .branches::before { content: "Two searches, merged next"; position: absolute; top: 4px; left: 0; right: 0; text-align: center; font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
   .branches .node { padding-left: 36px; min-width: 0; }
   .branches .node .num { left: 8px; }
+
+  /* Learning visuals inside the flow nodes */
+  .bar { height: 4px; border-radius: 2px; background: var(--accent); opacity: .65; margin: 2px 0 1px; transform-origin: left; animation: grow .6s ease-out both; }
+  .pieces { display: flex; flex-wrap: wrap; gap: 3px; margin: 4px 0; }
+  .piece { font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 4px; border-radius: 4px; background: var(--code); border: 1px solid var(--border); animation: pop .35s ease-out both; }
+  .piece.special { color: var(--muted); border-style: dashed; }
+  @keyframes pop { from { opacity: 0; transform: translateY(4px) scale(.9); } }
+  .heat { display: block; width: 100%; max-width: 220px; aspect-ratio: 1; image-rendering: pixelated; border: 1px solid var(--border); border-radius: 4px; margin-top: 4px; }
+  .heat-legend { display: flex; justify-content: space-between; max-width: 220px; font-size: 10.5px; color: var(--muted); }
+  .math { font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); }
+  .slope { display: block; width: 100%; margin-top: 6px; }
+  .slope text { font: 10px -apple-system, sans-serif; fill: var(--muted); }
+  .slope line.axis { stroke: var(--border); stroke-width: 2; }
+  .slope path { fill: none; stroke-width: 2; stroke-dasharray: 260; stroke-dashoffset: 260; animation: draw .9s ease-out forwards; }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  .stack { display: flex; height: 14px; border-radius: 4px; overflow: hidden; margin: 6px 0 4px; background: var(--code); }
+  .stack span { height: 100%; transform-origin: left; animation: grow .7s ease-out both; }
+  @keyframes grow { from { transform: scaleX(0); } }
+  .stack-legend { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; color: var(--muted); }
+  .stack-legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 3px; vertical-align: -1px; }
+  .learn-btn { margin-left: 4px; padding: 0 5px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font-size: 10.5px; cursor: pointer; vertical-align: 1px; }
+  .learn { display: none; margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: var(--code); font-size: 12px; line-height: 1.5; }
+  .node.show-learn .learn, body.learn-all .learn { display: block; }
+  .learn-toggle { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 4px; margin-bottom: 8px; cursor: pointer; }
+  .learn-toggle input { flex: none; margin: 0; padding: 0; }
+  .timing { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; font-size: 11.5px; }
+  .timing:empty { display: none; }
+  .timing h3 { margin: 0 0 4px; font-size: 12px; }
+  .timing .row { display: grid; grid-template-columns: 128px 1fr 48px; gap: 6px; align-items: center; margin: 2px 0; }
+  .timing .track { height: 8px; background: var(--code); border-radius: 4px; overflow: hidden; }
+  .timing .fill { height: 100%; background: var(--accent); border-radius: 4px; transform-origin: left; animation: grow .8s ease-out both; }
+  .timing .fill.llm { background: var(--ok); }
+  .timing .ms2 { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 
   @media (max-width: 1180px) {
     #toggle-flow, #close-flow { display: inline-block; }
@@ -194,6 +229,8 @@
     <p class="flow-total" id="flow-total">Ask a question to watch it travel through the system.</p>
     <p class="flow-session" id="flow-session"></p>
     <div class="legend"><span>waiting</span><span class="l-run">running</span><span class="l-done">done</span><span class="l-skip">skipped</span></div>
+    <label class="learn-toggle"><input type="checkbox" id="learn-all"> Explain every step (or press ⓘ on one)</label>
+    <div class="timing" id="flow-timing"></div>
     <div id="flow-chart"></div>
   </aside>
 </div>
@@ -303,6 +340,21 @@
     { id: "generate", name: "LLM answer", tech: "qwen3.5:4b via Ollama · writes token by token" },
     { id: "done", name: "Answer delivered", tech: "streamed to the browser · saved to memory" },
   ];
+  const LEARN = {
+    client: "The page sends your question to the server as JSON and reads the answer as a stream: one small JSON object per line (NDJSON), so words appear as soon as the model writes them.",
+    receive: "FastAPI checks the input (1 to 2,000 characters) and finds this conversation's memory by its session id. The LLM itself remembers nothing: the server re-sends the last 6 turns every time.",
+    rewrite: "A follow-up like \"And sick leave?\" finds nothing on its own. The LLM rewrites it into a standalone question using the conversation, and that is what gets searched. Skipped on the first question.",
+    embed: "An embedding model turns text into a list of numbers (a vector), so that texts with similar meaning get similar numbers. It first cuts the text into tokens, the pieces it reads; ▁ marks the start of a word.",
+    vector: "Qdrant compares the question's vector with every chunk's vector by cosine similarity (how closely they point the same way) and returns the 20 closest. Good at meaning; weak at exact codes like ND-1042.",
+    bm25: "Classic keyword search: a chunk scores high when it contains the question's words, especially rare ones. It finds exact codes that vector search blurs. Common words like \"how\" are dropped first.",
+    rrf: "Reciprocal Rank Fusion merges the two lists using only positions: each list gives a chunk 1 / (60 + its rank), and a chunk found by both lists gets both. Scores on different scales never need comparing.",
+    rerank: "A cross-encoder reads the question and each candidate together, which is much more accurate than comparing two separate vectors, but slower, so it only re-scores the top 20. The lines show who moved.",
+    current: "Relevance models cannot tell an old rule from a new one. A simple rule in code moves chunks from SUPERSEDED documents after the current ones, so the LLM reads the current handbook first.",
+    tool: "Some answers need exact rules, not reading. If the question has a number, the LLM may ask to run calculate_expense_approval; our Python code runs it and its result is added to the prompt.",
+    prompt: "Everything the LLM will see, in one text: the rules, the conversation so far, the 5 passages fenced in <document> tags, a reminder, and the question. The bar shows where the tokens go.",
+    generate: "The LLM first reads the whole prompt (fast, all at once), then writes the answer one token at a time (slower). Temperature 0: it always picks the most likely next token, so answers are repeatable.",
+    done: "The words reached the browser as they were written. The question and answer are saved in memory, so the next question can refer back to them.",
+  };
   const ORDER = FLOW.map((n) => n.id);
   const nodes = {}, edges = {};
 
@@ -315,8 +367,12 @@
       const num = el("div", "num");
       num.appendChild(el("span", "", String(i + 1)));
       const name = el("div", "name", n.name);
-      name.appendChild(el("span", "tok"));
-      node.append(num, el("span", "ms"), name, el("div", "tech", n.tech), el("div", "detail"));
+      const learnButton = el("button", "learn-btn", "ⓘ");
+      learnButton.type = "button";
+      learnButton.title = "What does this step do?";
+      learnButton.addEventListener("click", () => node.classList.toggle("show-learn"));
+      name.append(learnButton, el("span", "tok"));
+      node.append(num, el("span", "ms"), name, el("div", "tech", n.tech), el("div", "learn", LEARN[n.id]), el("div", "detail"));
       nodes[n.id] = node;
       const target = n.lane === "left" ? left : n.lane === "right" ? right : chart;
       // An arrow leads into every node; the two search branches share the arrow into the group.
@@ -327,8 +383,10 @@
     });
   }
 
-  function hitList(items, scoreLabel, withMove = false) {
+  function hitList(items, scoreLabel, withMove = false, rrfK = 0) {
     const list = el("ol", "hits");
+    // Bars compare the scores within this list; reranker scores are already 0-1.
+    const best = scoreLabel === "score" ? 1 : Math.max(...items.map((h) => Number(h.score)), 1e-9);
     items.forEach((h, i) => {
       // Line 1: the file (click to open it); line 2: section, score, and how far the reranker moved it.
       const li = el("li");
@@ -343,7 +401,10 @@
         meta.appendChild(el("span", "move", moved > 0 ? `↑ from #${h.from_rank}` : moved < 0 ? `↓ from #${h.from_rank}` : "(same place)"));
       }
       meta.appendChild(badge(h.superseded));
-      li.append(link, meta);
+      const bar = el("div", "bar");
+      bar.style.width = `${Math.max(2, (100 * Number(h.score)) / best)}%`;
+      li.append(link, meta, bar);
+      if (rrfK) li.appendChild(el("div", "math", rrfSum(h, rrfK)));
       list.appendChild(li);
     });
     return list;
@@ -383,6 +444,92 @@
     return null;
   }
 
+  // "vector #1 + BM25 #3 → 1/(60+1) + 1/(60+3) = 0.0323", with this chunk's real ranks.
+  function rrfSum(h, k) {
+    const parts = [["vector", h.vector_rank], ["BM25", h.bm25_rank]].filter(([, rank]) => rank);
+    const sum = parts.reduce((total, [, rank]) => total + 1 / (k + rank), 0);
+    const missing = !h.vector_rank ? " (not in the vector list)" : !h.bm25_rank ? " (not in the BM25 list)" : "";
+    return `${parts.map(([name, rank]) => `${name} #${rank}`).join(" + ")} → ` +
+           `${parts.map(([, rank]) => `1/(${k}+${rank})`).join(" + ")} = ${sum.toFixed(4)}${missing}`;
+  }
+
+  // The question as the embedding model reads it: one chip per token.
+  function tokenChips(pieces) {
+    const box = el("div", "pieces");
+    ["<s>", ...pieces, "</s>"].forEach((piece, i) => {
+      const chip = el("span", `piece${piece === "<s>" || piece === "</s>" ? " special" : ""}`, piece);
+      chip.style.animationDelay = `${i * 40}ms`;
+      box.appendChild(chip);
+    });
+    return box;
+  }
+
+  // All 1,024 numbers of the question's vector as a 32 × 32 grid: blue below zero, orange above.
+  function heatmap(vector) {
+    const side = Math.ceil(Math.sqrt(vector.length));
+    const canvas = el("canvas", "heat");
+    canvas.width = canvas.height = side;
+    const ctx = canvas.getContext("2d");
+    const max = Math.max(...vector.map(Math.abs), 1e-9);
+    vector.forEach((v, i) => {
+      const strength = Math.min(1, Math.abs(v) / max) ** 0.6;
+      ctx.fillStyle = v < 0 ? `rgba(47, 91, 234, ${strength})` : `rgba(230, 126, 34, ${strength})`;
+      ctx.fillRect(i % side, Math.floor(i / side), 1, 1);
+    });
+    const legend = el("div", "heat-legend");
+    legend.append(el("span", "", "blue: below 0"), el("span", "", "orange: above 0"));
+    const box = el("div");
+    box.append(canvas, legend);
+    return box;
+  }
+
+  // Lines from each chunk's place in the RRF list (left) to its place after reranking (right).
+  function slopeChart(top) {
+    const NS = "http://www.w3.org/2000/svg";
+    const svgEl = (tag, attrs) => { const e = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+    const maxFrom = Math.max(20, ...top.map((h) => h.from_rank));
+    const yLeft = (rank) => 22 + ((rank - 1) / (maxFrom - 1)) * 118;
+    const yRight = (rank) => 22 + (rank - 1) * 29.5;
+    const svg = svgEl("svg", { viewBox: "0 0 330 150", class: "slope", role: "img", "aria-label": "How the reranker reordered the candidates" });
+    svg.append(svgEl("line", { x1: 40, y1: 18, x2: 40, y2: 144, class: "axis" }), svgEl("line", { x1: 150, y1: 18, x2: 150, y2: 144, class: "axis" }));
+    const label = (x, y, text, anchor = "middle") => { const t = svgEl("text", { x, y, "text-anchor": anchor }); t.textContent = text; svg.appendChild(t); };
+    label(40, 11, "RRF rank"); label(150, 11, "after rerank");
+    label(32, yLeft(1) + 3, "1", "end"); label(32, yLeft(maxFrom) + 3, String(maxFrom), "end");
+    top.forEach((h, i) => {
+      const rank = i + 1, moved = h.from_rank - rank;
+      const color = moved > 0 ? "var(--ok)" : moved < 0 ? "var(--warn)" : "var(--muted)";
+      const path = svgEl("path", { d: `M40 ${yLeft(h.from_rank)} C95 ${yLeft(h.from_rank)} 95 ${yRight(rank)} 150 ${yRight(rank)}`, stroke: color });
+      path.style.animationDelay = `${i * 120}ms`;
+      svg.append(path, svgEl("circle", { cx: 40, cy: yLeft(h.from_rank), r: 3, fill: color }), svgEl("circle", { cx: 150, cy: yRight(rank), r: 3, fill: color }));
+      const name = h.source.length > 26 ? h.source.slice(0, 25) + "…" : h.source;
+      label(158, yRight(rank) + 3, `${rank}. ${name}`, "start");
+    });
+    return svg;
+  }
+
+  // Where the prompt's tokens go: rules, memory, documents, question, tool result.
+  const PART_COLORS = { rules: "#2f5bea", memory: "#8e44ad", documents: "#1b873f", question: "#d97706", tool: "#0e7490" };
+  function promptBar(parts) {
+    const total = Object.values(parts).reduce((a, b) => a + b, 0) || 1;
+    const bar = el("div", "stack"), legend = el("div", "stack-legend");
+    Object.entries(parts).filter(([, n]) => n > 0).forEach(([name, n], i) => {
+      const piece = el("span");
+      piece.style.width = `${(100 * n) / total}%`;
+      piece.style.background = PART_COLORS[name];
+      piece.style.animationDelay = `${i * 120}ms`;
+      piece.title = `${name}: ≈${fmt(n)} tokens`;
+      bar.appendChild(piece);
+      const item = el("span");
+      const swatch = el("i");
+      swatch.style.background = PART_COLORS[name];
+      item.append(swatch, document.createTextNode(`${name} ≈${fmt(n)} (${Math.round((100 * n) / total)}%)`));
+      legend.appendChild(item);
+    });
+    const box = el("div");
+    box.append(bar, legend);
+    return box;
+  }
+
   // What each stage found, from the server's step data (all of it real, nothing simulated).
   function describe(id, d) {
     switch (id) {
@@ -391,13 +538,16 @@
       case "rewrite":
         if (d.skipped) return ["First question: nothing to rewrite"];
         return [d.rewritten === d.original ? "Already standalone: kept as is" : `Searching for: "${d.rewritten}"`];
-      case "embed": return [`${d.dims} numbers: [${d.preview.join(", ")}, …]`];
+      case "embed":
+        return [`Tokens the model reads (${d.pieces ? d.pieces.length + 2 : d.tokens}):`, ...(d.pieces ? [tokenChips(d.pieces)] : []),
+                `Turned into ${d.dims} numbers: [${d.preview.join(", ")}, …]`, ...(d.vector ? [heatmap(d.vector)] : [])];
       case "vector": return [`${d.count} chunks by meaning. Top:`, hitList(d.top, "cosine")];
       case "bm25":
         return [`Words: ${d.tokens.join(" · ") || "(none)"}`,
                 d.count ? hitList(d.top, "BM25") : "No chunk shares a word with the question"];
-      case "rrf": return [`${d.count} unique chunks; ${d.in_both} found by both searches. Top:`, hitList(d.top, "RRF")];
-      case "rerank": return [`Re-read ${d.candidates} candidates; best 5:`, hitList(d.top, "score", true)];
+      case "rrf": return [`${d.count} unique chunks; ${d.in_both} found by both searches. Top, with the sum worked out:`,
+                          hitList(d.top, "RRF", false, d.k || 60)];
+      case "rerank": return [`Re-read ${d.candidates} candidates; best 5:`, hitList(d.top, "score", true), slopeChart(d.top)];
       case "current":
         return [d.moved_down ? `${d.moved_down} superseded chunk(s) moved to the end. Final 5 sent to the LLM:`
                              : "No superseded chunk in the top 5. Final 5 sent to the LLM:", hitList(d.top, "score")];
@@ -406,7 +556,8 @@
         if (!d.calls.length) return ["The model decided no tool is needed"];
         return d.calls.map((c) => `${c.name}(${JSON.stringify(c.arguments)}) → ${c.result.conclusion || c.result.error}`);
       case "prompt":
-        return [`${d.messages} messages · ≈${fmt(d.approx_tokens)} tokens · ${d.passages} passages · ${d.history_turns} earlier turn(s)`];
+        return [`${d.messages} messages · ≈${fmt(d.approx_tokens)} tokens · ${d.passages} passages · ${d.history_turns} earlier turn(s)`,
+                ...(d.parts ? [promptBar(d.parts)] : [])];
       case "generate": return [d.text];
       case "done": return [d.text];
     }
@@ -415,7 +566,7 @@
 
   function setNode(id, state, ms, data) {
     const node = nodes[id];
-    node.className = `node ${state}`;
+    node.className = `node ${state}${node.classList.contains("show-learn") ? " show-learn" : ""}`;
     node.querySelector(".ms").textContent = ms === undefined ? "" : ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
     if (data) {
       const line = tokenLine(id, data);
@@ -454,6 +605,8 @@
     record(kind, ...args) { this.run.push([kind, args]); this[kind](...args); },
     start(question) {
       this.queue = [];
+      this.timings = [];
+      $("flow-timing").replaceChildren();
       ORDER.forEach((id) => setNode(id, "idle"));
       Object.values(nodes).forEach((n) => n.querySelector(".detail").replaceChildren());
       $("flow-total").textContent = "Running…";
@@ -462,6 +615,7 @@
     },
     step(id, ms, data) {
       this.play(() => {
+        this.timings.push([id, ms]);
         const skipped = (id === "rewrite" || id === "tool") && data.skipped;
         setNode(id, skipped ? "skipped" : "done", ms, data);
         this.activateAfter(id);
@@ -472,6 +626,7 @@
         setNode("generate", "done", stats.ms, { text: stats.text, usage: stats.usage });
         setNode("done", "done", undefined, { text: "Saved to session memory (the server keeps the last 6 turns)" });
         $("flow-total").textContent = `Total ${(stats.total / 1000).toFixed(1)} s · ${usageSummary(stats.tokens)}`;
+        drawTiming(this.timings, stats);
       });
     },
     fail(message) {
@@ -483,6 +638,27 @@
       });
     },
   };
+
+  // "Where the time went": every stage's real duration, then the LLM's two phases.
+  function drawTiming(timings, stats) {
+    const names = Object.fromEntries(FLOW.map((n) => [n.id, n.name]));
+    const serverMs = timings.reduce((sum, [, ms]) => sum + ms, 0);
+    const rows = timings.filter(([, ms]) => ms > 0).map(([id, ms]) => [names[id], ms, false]);
+    rows.push(["LLM reads the prompt", Math.max(0, Math.round(stats.firstTokenMs - serverMs)), true],
+              ["LLM writes the answer", stats.ms, true]);
+    const longest = Math.max(...rows.map(([, ms]) => ms), 1);
+    const box = $("flow-timing");
+    box.replaceChildren(el("h3", "", "Where the time went"));
+    rows.forEach(([name, ms, llm], i) => {
+      const row = el("div", "row"), track = el("div", "track"), fill = el("div", `fill${llm ? " llm" : ""}`);
+      fill.style.width = `${Math.max(1, (100 * ms) / longest)}%`;
+      fill.style.animationDelay = `${i * 70}ms`;
+      track.appendChild(fill);
+      row.append(el("span", "", name), track, el("span", "ms2", ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`));
+      box.appendChild(row);
+    });
+    box.appendChild(el("div", "math", "Stages under 1 ms are left out. The LLM rows come from the browser's clock."));
+  }
 
   // Tokens one question used, added up from the steps and the answer.
   function newTally() { return { llmIn: 0, llmOut: 0, estimated: false, embed: 0, rerank: 0 }; }
@@ -496,10 +672,11 @@
     return `LLM ${t.estimated ? "≈" : ""}${fmt(t.llmIn + t.llmOut)} tokens (${fmt(t.llmIn)} in · ${fmt(t.llmOut)} out)` +
            ` · embedding ${fmt(t.embed)} · reranker ${fmt(t.rerank)}`;
   }
-  const conversation = { questions: 0, llm: 0, all: 0 };
+  const conversation = { questions: 0, llm: 0, all: 0, ms: 0 };
   function showConversationTotal() {
     $("flow-session").textContent = conversation.questions
-      ? `This conversation: ${fmt(conversation.llm)} LLM tokens (${fmt(conversation.all)} including embedding and reranker) over ${conversation.questions} question(s)`
+      ? `This conversation: ${conversation.questions} question(s) · average answer time ${(conversation.ms / conversation.questions / 1000).toFixed(1)} s · ` +
+        `${fmt(conversation.llm)} LLM tokens (${fmt(conversation.all)} including embedding and reranker)`
       : "";
   }
 
@@ -515,6 +692,7 @@
     for (const [kind, args] of run) flow.record(kind, ...args);
     flow.last = flow.run;
   });
+  $("learn-all").addEventListener("change", (e) => document.body.classList.toggle("learn-all", e.target.checked));
   $("toggle-flow").addEventListener("click", () => document.body.classList.add("flow-open"));
   $("close-flow").addEventListener("click", () => document.body.classList.remove("flow-open"));
 
@@ -596,6 +774,15 @@
     let answer = "", context = null, pieces = 0, firstTokenMs = 0, sawStep = false, answerUsage = {};
     const tally = newTally();
     const sentAt = performance.now();
+    // Response time, from pressing Send: a live counter while waiting, then the final times.
+    const elapsed = el("div", "elapsed");
+    bubble.appendChild(elapsed);
+    const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+    const ticker = setInterval(() => {
+      const now = performance.now() - sentAt;
+      elapsed.textContent = pieces ? `⏱ ${seconds(now)} · writing… (first words after ${seconds(firstTokenMs)})`
+                                   : `⏱ ${seconds(now)} · searching the documents…`;
+    }, 100);
     flow.run = [];
     flow.record("start", question);
     $("replay-flow").disabled = true;
@@ -640,23 +827,29 @@
       const total = performance.now() - sentAt, writing = total - firstTokenMs;
       const written = answerUsage.completion_tokens || pieces;
       flow.record("finish", {
-        ms: Math.round(writing), total, usage: answerUsage, tokens: { ...tally },
+        ms: Math.round(writing), total, firstTokenMs, usage: answerUsage, tokens: { ...tally },
         text: `${fmt(answerUsage.prompt_tokens)} tokens read (the whole prompt) → ${fmt(written)} written in ` +
               `${(writing / 1000).toFixed(1)} s (${(written / Math.max(writing / 1000, 0.1)).toFixed(0)} tokens/s) · ` +
               `first words after ${(firstTokenMs / 1000).toFixed(1)} s`,
       });
+      elapsed.replaceChildren(document.createTextNode("⏱ First words after "), el("b", "", seconds(firstTokenMs)),
+                              document.createTextNode(" · full answer in "), el("b", "", seconds(total)));
+      bubble.appendChild(elapsed);  // move below the sources, next to the token line
       const usageLine = el("div", "usage", "Tokens for this answer: ");
       usageLine.append(el("b", "", usageSummary(tally)));
       bubble.appendChild(usageLine);
       conversation.questions += 1;
+      conversation.ms += total;
       conversation.llm += tally.llmIn + tally.llmOut;
       conversation.all += tally.llmIn + tally.llmOut + tally.embed + tally.rerank;
       showConversationTotal();
     } catch (error) {
       bubble.classList.add("error");
       answerText.textContent = answer + (answer ? "\n\n" : "") + explain(error);
+      elapsed.textContent = `⏱ Stopped after ${seconds(performance.now() - sentAt)}`;
       flow.record("fail", explain(error));
     } finally {
+      clearInterval(ticker);
       bubble.classList.remove("pending");
       send.disabled = false;
       flow.last = flow.run;
@@ -667,7 +860,7 @@
 
   $("new-chat").addEventListener("click", () => {
     sessionId = crypto.randomUUID();  // the server starts a fresh 6-turn memory for a new id
-    Object.assign(conversation, { questions: 0, llm: 0, all: 0 });
+    Object.assign(conversation, { questions: 0, llm: 0, all: 0, ms: 0 });
     showConversationTotal();
     showWelcome();
     input.focus();

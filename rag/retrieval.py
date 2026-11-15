@@ -131,7 +131,8 @@ class Retriever:
         started, usage = time.perf_counter(), {}
         vector = embed_query(question, self.embed_model, usage=usage)
         yield step("embed", started, model=self.embed_model, dims=len(vector), preview=[round(v, 3) for v in vector[:5]],
-                   tokens=usage.get("prompt_tokens", 0))
+                   tokens=usage.get("prompt_tokens", 0), pieces=self.reranker.tokenize(question),
+                   vector=[round(v, 4) for v in vector])
 
         started = time.perf_counter()
         by_meaning = self._nearest(vector, CANDIDATES)
@@ -144,7 +145,12 @@ class Retriever:
         started = time.perf_counter()
         fused = self._fuse(by_meaning, by_keyword)
         in_both = {r.chunk.chunk_id for r in by_meaning} & {r.chunk.chunk_id for r in by_keyword}
-        yield step("rrf", started, count=len(fused), in_both=len(in_both), top=summarize(fused))
+        # Each fused result's place in the two lists, so the UI can show the RRF sum with real numbers.
+        vector_rank = {r.chunk.chunk_id: rank for rank, r in enumerate(by_meaning, start=1)}
+        bm25_rank = {r.chunk.chunk_id: rank for rank, r in enumerate(by_keyword, start=1)}
+        yield step("rrf", started, count=len(fused), in_both=len(in_both), k=RRF_K, top=[
+            {**item, "vector_rank": vector_rank.get(r.chunk.chunk_id), "bm25_rank": bm25_rank.get(r.chunk.chunk_id)}
+            for item, r in zip(summarize(fused), fused)])
 
         started = time.perf_counter()
         reranked = self.rerank(question, fused)[:k]

@@ -20,6 +20,11 @@ class Reranker:
             model_kwargs={"dtype": torch.float16} if on_mps else {},
         )
 
+    def tokenize(self, text: str) -> list[str]:
+        """The pieces the model reads, e.g. ["▁How", "▁many", "▁days"]. bge-m3 uses the same
+        tokenizer (XLM-RoBERTa), so this is also how the embedding model sees the question."""
+        return self.model.tokenizer.tokenize(text)
+
     def count_tokens(self, question: str, texts: list[str]) -> list[int]:
         """Tokens in each (question, text) pair as the model reads it, before cutting at max_length."""
         encoded = self.model.tokenizer([question] * len(texts), texts, truncation=False, verbose=False)
