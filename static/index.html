@@ -10,12 +10,14 @@
     --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #6b7385; --accent: #2f5bea;
     --accent-soft: #e8eefd; --user-text: #ffffff; --border: #e2e5eb; --error: #c62828;
     --warn: #9a5b00; --warn-soft: #fff3df; --code: #f1f3f6; --ok: #1b873f; --ok-soft: #e6f4ea;
+    --lc: #0f766e; --lc-soft: #e1f3f0;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #12151c; --panel: #1b1f29; --text: #e6e8ee; --muted: #9098aa; --accent: #3d66f0;
       --accent-soft: #232c45; --user-text: #ffffff; --border: #2a303d; --error: #ef6b6b;
       --warn: #f0b45a; --warn-soft: #3a2c14; --code: #151922; --ok: #4cc27a; --ok-soft: #173324;
+      --lc: #4cc2b0; --lc-soft: #12302c;
     }
   }
   * { box-sizing: border-box; }
@@ -172,6 +174,38 @@
   .timing .ms2 { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 
+  /* LangChain view: which LangChain pieces did each stage's work (only with the LangChain engine) */
+  .lc-pill { display: none; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--lc-soft); color: var(--lc); border: 1px solid var(--lc); white-space: nowrap; }
+  body.lc-on .lc-pill { display: inline-block; }
+  .lc-only { display: none; }
+  body.lc-on .lc-only { display: block; }
+  body.lc-on.lc-hidden .lc, body.lc-on.lc-hidden .lc-card, body.lc-on.lc-hidden .lc-trace, body.lc-on.lc-hidden .learn-lc { display: none; }
+  .learn-lc:empty { display: none !important; }
+  .learn-lc { display: none; margin-top: 4px; padding: 6px 8px; border-radius: 6px; background: var(--lc-soft); color: var(--text); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+  body.lc-on .node.show-learn .learn-lc, body.lc-on.learn-all .learn-lc { display: block; }
+  body.lc-on.lc-hidden .node.show-learn .learn-lc, body.lc-on.lc-hidden.learn-all .learn-lc { display: none; }
+  .lc-card { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--lc); border-radius: 10px; background: var(--lc-soft); font-size: 12px; }
+  .lc-card summary { cursor: pointer; font-weight: 600; color: var(--lc); }
+  .lc-card p { margin: 6px 0 0; line-height: 1.5; }
+  .lc-card code, .lc-code { font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .lc-toggle { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 4px; margin-bottom: 8px; cursor: pointer; }
+  .lc-toggle input { flex: none; margin: 0; padding: 0; }
+  .lc { margin-top: 6px; padding: 6px 8px; border-left: 3px solid var(--lc); border-radius: 4px; background: var(--lc-soft); font-size: 11.5px; }
+  .lc-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .lc-chip { padding: 0 6px; border-radius: 4px; border: 1px solid var(--lc); color: var(--lc); font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; cursor: help; animation: pop .35s ease-out both; }
+  .lc-code { margin: 4px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--code); color: var(--text); overflow-x: auto; white-space: pre; }
+  .lc details { margin-top: 4px; }
+  .lc summary { color: var(--lc); font-size: 11.5px; }
+  .lc-runs { margin-top: 4px; }
+  .lc-run { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 1.6; }
+  .lc-run .rn { overflow-wrap: anywhere; }
+  .lc-run .rt { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; text-align: right; }
+  .lc-run .kind { color: var(--lc); }
+  .lc-run.cancelled .rn { text-decoration: line-through; opacity: .7; }
+  .lc-trace { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--lc); border-radius: 10px; font-size: 11.5px; }
+  .lc-trace:empty { display: none; }
+  .lc-trace h3 { margin: 0 0 4px; font-size: 12px; color: var(--lc); }
+
   /* Phones and small tablets: roomy tap targets, no iOS input zoom, notch-safe edges */
   header, form { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
   header { padding-top: max(12px, env(safe-area-inset-top)); }
@@ -218,7 +252,7 @@
 <body>
 <header>
   <div>
-    <h1>Nodi Tech Assistant</h1>
+    <h1>Nodi Tech Assistant <span class="lc-pill" id="lc-pill" title="This answer is built with LangChain"></span></h1>
     <p>Answers come only from the office documents. Open a document, or expand "What the bot read", to check an answer.</p>
   </div>
   <button id="toggle-flow" class="secondary" aria-controls="flow">Flow</button>
@@ -242,9 +276,20 @@
     </div>
     <p class="flow-total" id="flow-total">Ask a question to watch it travel through the system.</p>
     <p class="flow-session" id="flow-session"></p>
+    <details class="lc-card lc-only" id="lc-card">
+      <summary>How LangChain builds this answer</summary>
+      <p>Every box below is a LangChain <b>Runnable</b>: something with <code>.invoke()</code> (one answer) and <code>.stream()</code> (piece by piece).
+         The pipe <code>|</code> chains Runnables, so <code>prompt | llm | parser</code> sends the prompt's output to the model and the model's output to the parser.
+         LangChain also tells a <b>callback handler</b> when each run starts and ends: the green <i>runs</i> in each step, and the trace at the bottom, are that report, not a simulation.</p>
+      <p><code>ChatPromptTemplate</code> fills the prompt · <code>ChatOllama</code> is the model · <code>OllamaEmbeddings</code> makes vectors ·
+         <code>BaseRetriever</code> finds chunks · <code>EnsembleRetriever</code> merges lists · <code>@tool</code> lets the model call our function ·
+         <code>InMemoryChatMessageHistory</code> is the memory.</p>
+    </details>
+    <label class="lc-toggle lc-only"><input type="checkbox" id="lc-show" checked> Show the LangChain parts in every step</label>
     <div class="legend"><span>waiting</span><span class="l-run">running</span><span class="l-done">done</span><span class="l-skip">skipped</span></div>
     <label class="learn-toggle"><input type="checkbox" id="learn-all"> Explain every step (or press ⓘ on one)</label>
     <div class="timing" id="flow-timing"></div>
+    <div class="lc-trace lc-only" id="lc-trace"></div>
     <div id="flow-chart"></div>
   </aside>
 </div>
@@ -350,6 +395,74 @@
   const ORDER = FLOW.map((n) => n.id);
   const nodes = {}, edges = {};
 
+  // --- LangChain view ---
+  // Each step from the LangChain engine carries "lc": the components used, the code, and the runs
+  // LangChain's callback handler reported (name, kind, milliseconds, tokens).
+  const LC_LEARN = {
+    receive: "LangChain: InMemoryChatMessageHistory is the memory object. It stores messages and the engine trims it to 6 turns.",
+    rewrite: "LangChain: prompt | llm | parser is an LCEL chain. .invoke() runs the three Runnables in order; the callback handler reports one run for the chain and one for each part.",
+    embed: "LangChain: OllamaEmbeddings.embed_query is the standard Embeddings interface. Swapping bge-m3 for another provider would not change the rest of the code.",
+    vector: "LangChain: a Retriever takes a question and returns Documents (text + metadata). Ours is a BaseRetriever subclass with one method, _get_relevant_documents.",
+    bm25: "LangChain: the keyword search is also a BaseRetriever, so both searches look the same to the code that uses them.",
+    rrf: "LangChain: EnsembleRetriever is built for this: give it retrievers and weights, it merges the lists by Reciprocal Rank Fusion.",
+    rerank: "LangChain: a document compressor takes Documents and returns fewer, better ones. Ours scores them with the cross-encoder.",
+    current: "LangChain: RunnableLambda turns any Python function into a Runnable, so it can sit in a pipeline and be traced like the rest.",
+    tool: "LangChain: @tool wraps a function with a name, description and argument schema. bind_tools shows them to the model; the model's request comes back as ai_message.tool_calls and tool.invoke() runs it.",
+    prompt: "LangChain: ChatPromptTemplate has slots. MessagesPlaceholder takes the whole history (and the tool result) as messages; the other {variables} are filled with text.",
+    generate: "LangChain: .stream() on the chain yields the answer piece by piece, and StrOutputParser turns each chunk into text. Token counts come from the model's usage metadata.",
+    done: "LangChain: the new question and answer are added to InMemoryChatMessageHistory for the next turn.",
+  };
+  let lcEngine = false;
+
+  function lcBlock(lc) {
+    const box = el("div", "lc");
+    const chips = el("div", "lc-chips");
+    lc.components.forEach((c, i) => {
+      const chip = el("span", "lc-chip", c.name);
+      chip.title = `${c.module}: ${c.role}`;
+      chip.style.animationDelay = `${i * 90}ms`;
+      chips.appendChild(chip);
+    });
+    box.appendChild(chips);
+    const runs = lc.runs || [];
+    if (runs.length) {
+      const list = el("div", "lc-runs");
+      runs.forEach((r) => {
+        const row = el("div", `lc-run${r.cancelled ? " cancelled" : ""}`);
+        const extra = [r.tokens ? `${fmt(r.tokens[0])}→${fmt(r.tokens[1])} tok` : "", r.documents !== undefined ? `${r.documents} docs` : "",
+                       r.cancelled ? "stopped early" : ""].filter(Boolean).join(" · ");
+        const name = el("span", "rn");
+        name.style.paddingLeft = `${r.depth * 12}px`;
+        name.append(el("span", "kind", `${r.type} `), document.createTextNode(r.name));
+        row.append(name, el("span", "rt", `${extra ? extra + " · " : ""}${r.ms >= 1000 ? (r.ms / 1000).toFixed(1) + " s" : r.ms + " ms"}`));
+        list.appendChild(row);
+      });
+      box.appendChild(list);
+    }
+    const code = el("details");
+    code.append(el("summary", "", "The code"), el("pre", "lc-code", lc.code));
+    box.appendChild(code);
+    return box;
+  }
+
+  // The report of every run in this question, in the order they started: what LangChain's callback handler saw.
+  function drawLcTrace(runs) {
+    const box = $("lc-trace");
+    if (!runs.length) { box.replaceChildren(); return; }
+    box.replaceChildren(el("h3", "", `LangChain run trace · ${runs.length} runs`));
+    const list = el("div", "lc-runs");
+    runs.forEach((r) => {
+      const row = el("div", `lc-run${r.cancelled ? " cancelled" : ""}`);
+      const name = el("span", "rn");
+      name.style.paddingLeft = `${r.depth * 12}px`;
+      name.append(el("span", "kind", `${r.type} `), document.createTextNode(`${r.name}`));
+      const note = r.tokens ? `${fmt(r.tokens[0])}→${fmt(r.tokens[1])} tok · ` : r.documents !== undefined ? `${r.documents} docs · ` : "";
+      row.append(name, el("span", "rt", `${r.stage} · ${note}${r.ms >= 1000 ? (r.ms / 1000).toFixed(1) + " s" : r.ms + " ms"}`));
+      list.appendChild(row);
+    });
+    box.append(list, el("div", "math", "Indented runs happen inside the run above them. Each stage's own runs are also inside its box."));
+  }
+
   function buildFlowChart() {
     const chart = $("flow-chart");
     const branches = el("div", "branches"), left = el("div"), right = el("div");
@@ -364,7 +477,7 @@
       learnButton.title = "What does this step do?";
       learnButton.addEventListener("click", () => node.classList.toggle("show-learn"));
       name.append(learnButton, el("span", "tok"));
-      node.append(num, el("span", "ms"), name, el("div", "tech", n.tech), el("div", "learn", LEARN[n.id]), el("div", "detail"));
+      node.append(num, el("span", "ms"), name, el("div", "tech", n.tech), el("div", "learn", LEARN[n.id]), el("div", "learn-lc", LC_LEARN[n.id] || ""), el("div", "detail"));
       nodes[n.id] = node;
       const target = n.lane === "left" ? left : n.lane === "right" ? right : chart;
       // An arrow leads into every node; the two search branches share the arrow into the group.
@@ -565,7 +678,8 @@
       const line = tokenLine(id, data);
       node.querySelector(".detail").replaceChildren(
         ...describe(id, data).map((part) => typeof part === "string" ? el("div", "", part) : part),
-        ...(line ? [el("div", "usage", line)] : []));
+        ...(line ? [el("div", "usage", line)] : []),
+        ...(data.lc ? [lcBlock(data.lc)] : []));
       node.querySelector(".tok").textContent = tokenPill(id, data);
     } else {
       node.querySelector(".tok").textContent = "";
@@ -599,7 +713,9 @@
     start(question) {
       this.queue = [];
       this.timings = [];
+      this.lcRuns = [];
       $("flow-timing").replaceChildren();
+      drawLcTrace([]);
       ORDER.forEach((id) => setNode(id, "idle"));
       Object.values(nodes).forEach((n) => n.querySelector(".detail").replaceChildren());
       $("flow-total").textContent = "Running…";
@@ -616,12 +732,14 @@
           }
           nodes.generate.querySelector(".detail").textContent =
             "No LLM call: a fixed, hand-written reply in your language (greetings, thanks, how are you)";
+          if (data.lc) nodes.generate.querySelector(".detail").appendChild(lcBlock(data.lc));
           setNode("done", "active");
         });
         return;
       }
       this.play(() => {
         this.timings.push([id, ms]);
+        for (const run of (data.lc && data.lc.runs) || []) this.lcRuns.push({ ...run, stage: id });
         const skipped = (id === "rewrite" || id === "tool") && data.skipped;
         setNode(id, skipped ? "skipped" : "done", ms, data);
         this.activateAfter(id);
@@ -634,8 +752,11 @@
           $("flow-total").textContent = `Total ${(stats.total / 1000).toFixed(1)} s · small talk: no search, no LLM, 0 tokens`;
           return;
         }
-        setNode("generate", "done", stats.ms, { text: stats.text, usage: stats.usage });
-        setNode("done", "done", undefined, { text: "Saved to session memory (the server keeps the last 6 turns)" });
+        const lc = stats.lc || {};
+        setNode("generate", "done", stats.ms, { text: stats.text, usage: stats.usage, lc: lc.generate });
+        setNode("done", "done", undefined, { text: "Saved to session memory (the server keeps the last 6 turns)", lc: lc.done });
+        for (const run of (lc.generate && lc.generate.runs) || []) this.lcRuns.push({ ...run, stage: "generate" });
+        drawLcTrace(this.lcRuns);
         $("flow-total").textContent = `Total ${(stats.total / 1000).toFixed(1)} s · ${usageSummary(stats.tokens)}`;
         drawTiming(this.timings, stats);
       });
@@ -782,7 +903,7 @@
     bubble.appendChild(answerText);
     messages.appendChild(bubble);
     scrollDown();
-    let answer = "", context = null, pieces = 0, firstTokenMs = 0, sawStep = false, answerUsage = {}, smallTalk = false;
+    let answer = "", context = null, pieces = 0, firstTokenMs = 0, sawStep = false, answerUsage = {}, answerLc = null, smallTalk = false;
     const tally = newTally();
     const sentAt = performance.now();
     // Response time, from pressing Send: a live counter while waiting, then the final times.
@@ -822,7 +943,7 @@
             sawStep = true; smallTalk ||= e.id === "smalltalk";
             addStep(tally, e.id, e.data); flow.record("step", e.id, e.ms, e.data);
           }
-          else if (e.type === "done") answerUsage = e.usage || {};
+          else if (e.type === "done") { answerUsage = e.usage || {}; answerLc = e.lc || null; }
           else if (e.type === "sources") {
             context = e;
             if (!sawStep) $("flow-total").textContent = "This server sends no stage details: restart it to load the latest code.";
@@ -841,7 +962,7 @@
       const total = performance.now() - sentAt, writing = total - firstTokenMs;
       const written = answerUsage.completion_tokens || pieces;
       flow.record("finish", {
-        ms: Math.round(writing), total, firstTokenMs, usage: answerUsage, tokens: { ...tally }, smallTalk,
+        ms: Math.round(writing), total, firstTokenMs, usage: answerUsage, tokens: { ...tally }, smallTalk, lc: answerLc,
         text: `${fmt(answerUsage.prompt_tokens)} tokens read (the whole prompt) → ${fmt(written)} written in ` +
               `${(writing / 1000).toFixed(1)} s (${(written / Math.max(writing / 1000, 0.1)).toFixed(0)} tokens/s) · ` +
               `first words after ${(firstTokenMs / 1000).toFixed(1)} s`,
@@ -886,6 +1007,16 @@
   } else {
     buildFlowChart();
     showWelcome();
+    // With the LangChain engine the server says so, and every step also shows the LangChain parts.
+    fetch("/api/engine").then((r) => r.ok ? r.json() : null).then((info) => {
+      if (!info || info.engine !== "langchain") return;
+      lcEngine = true;
+      document.body.classList.add("lc-on");
+      const v = info.versions || {};
+      $("lc-pill").textContent = `🦜 LangChain ${v["langchain-core"] || ""}`.trim();
+      $("lc-pill").title = Object.entries(v).map(([name, version]) => `${name} ${version}`).join("\n");
+    }).catch(() => {});
+    $("lc-show").addEventListener("change", (e) => document.body.classList.toggle("lc-hidden", !e.target.checked));
   }
 </script>
 </body>
