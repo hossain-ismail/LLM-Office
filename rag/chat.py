@@ -7,13 +7,13 @@ from collections.abc import Callable, Generator, Iterator
 from dataclasses import dataclass, field
 
 from rag import llm
-from rag.prompts import build_answer_messages, build_rewrite_messages, format_documents
+from rag.prompts import (BANGLA_SCRIPT, build_answer_messages, build_rewrite_messages, format_documents,
+                         small_talk_intents, small_talk_reply)
 from rag.retrieval import Retriever, SearchResult, Step, run_steps, step
 from rag.tools import TOOLS, tool_messages
 
 MAX_TURNS = 6  # brief: keep the last 6 turns (user question + assistant answer each)
 TOP_K = 5
-BANGLA = re.compile(r"[ঀ-৿]")
 DIGIT = re.compile(r"[0-9০-৯]")  # ASCII and Bangla digits
 
 
@@ -63,7 +63,7 @@ class ChatEngine:
         # The model sometimes translates a Bangla message into English. The answer would then come
         # back in English, so a rewrite that changes the language is discarded. (Retrieval does not
         # need the translation: the embeddings are multilingual.)
-        if not rewritten or bool(BANGLA.search(rewritten)) != bool(BANGLA.search(question)):
+        if not rewritten or bool(BANGLA_SCRIPT.search(rewritten)) != bool(BANGLA_SCRIPT.search(question)):
             return question
         return rewritten
 
@@ -90,6 +90,11 @@ class ChatEngine:
         """ask(), reporting each stage as it finishes (for the web UI's live flow chart)."""
         started = time.perf_counter()
         yield step("receive", started, question=question, history_turns=len(session.turns))
+
+        if (reply := small_talk_reply(question)) is not None:
+            # A greeting or thanks: a fixed reply, with no document search and no LLM call.
+            yield step("smalltalk", time.perf_counter(), intents=small_talk_intents(question))
+            return Reply(search_query=question, sources=[], tokens=self._fixed_reply(session, question, reply))
 
         started, usage = time.perf_counter(), {}
         search_query = self.rewrite(session, question, usage=usage)
@@ -126,12 +131,18 @@ class ChatEngine:
                    parts={name: size // 4 for name, size in prompt_parts.items()})
 
         answer_usage: dict = {}
+        return Reply(search_query=search_query, sources=results, tool_calls=calls, usage=answer_usage,
+                     tokens=self._answer_tokens(session, question, messages, answer_usage))
 
-        def tokens() -> Iterator[str]:
-            parts = []
-            for token in self._stream(messages, usage=answer_usage):
-                parts.append(token)
-                yield token
-            session.add(question, "".join(parts))  # not reached if the client disconnects mid-answer
+    @staticmethod
+    def _fixed_reply(session: ChatSession, question: str, reply: str) -> Iterator[str]:
+        yield reply
+        session.add(question, reply)
 
-        return Reply(search_query=search_query, sources=results, tokens=tokens(), tool_calls=calls, usage=answer_usage)
+    def _answer_tokens(self, session: ChatSession, question: str, messages: list[dict], usage: dict) -> Iterator[str]:
+        """Stream the answer; once it is complete, save the turn to the session memory."""
+        parts = []
+        for token in self._stream(messages, usage=usage):
+            parts.append(token)
+            yield token
+        session.add(question, "".join(parts))  # not reached if the client disconnects mid-answer

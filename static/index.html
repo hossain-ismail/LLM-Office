@@ -651,6 +651,19 @@
       this.play(() => { setNode("client", "done", undefined, { question }); setNode("receive", "active"); });
     },
     step(id, ms, data) {
+      if (id === "smalltalk") {
+        // A greeting or thanks: the server answered with a fixed reply, without searching or the LLM.
+        this.play(() => {
+          for (const skip of ORDER.slice(ORDER.indexOf("rewrite"), ORDER.indexOf("done"))) {
+            setNode(skip, "skipped");
+            nodes[skip].querySelector(".detail").textContent = "Skipped: small talk needs no document search";
+          }
+          nodes.generate.querySelector(".detail").textContent =
+            "No LLM call: a fixed, hand-written reply in your language (greetings, thanks, how are you)";
+          setNode("done", "active");
+        });
+        return;
+      }
       this.play(() => {
         this.timings.push([id, ms]);
         const skipped = (id === "rewrite" || id === "tool") && data.skipped;
@@ -660,6 +673,11 @@
     },
     finish(stats) {
       this.play(() => {
+        if (stats.smallTalk) {
+          setNode("done", "done", undefined, { text: "A fixed reply, saved to session memory" });
+          $("flow-total").textContent = `Total ${(stats.total / 1000).toFixed(1)} s · small talk: no search, no LLM, 0 tokens`;
+          return;
+        }
         setNode("generate", "done", stats.ms, { text: stats.text, usage: stats.usage });
         setNode("done", "done", undefined, { text: "Saved to session memory (the server keeps the last 6 turns)" });
         $("flow-total").textContent = `Total ${(stats.total / 1000).toFixed(1)} s · ${usageSummary(stats.tokens)}`;
@@ -808,7 +826,7 @@
     bubble.appendChild(answerText);
     messages.appendChild(bubble);
     scrollDown();
-    let answer = "", context = null, pieces = 0, firstTokenMs = 0, sawStep = false, answerUsage = {};
+    let answer = "", context = null, pieces = 0, firstTokenMs = 0, sawStep = false, answerUsage = {}, smallTalk = false;
     const tally = newTally();
     const sentAt = performance.now();
     // Response time, from pressing Send: a live counter while waiting, then the final times.
@@ -844,7 +862,10 @@
         buffer = lines.pop();
         for (const line of lines.filter(Boolean)) {
           const e = JSON.parse(line);
-          if (e.type === "step") { sawStep = true; addStep(tally, e.id, e.data); flow.record("step", e.id, e.ms, e.data); }
+          if (e.type === "step") {
+            sawStep = true; smallTalk ||= e.id === "smalltalk";
+            addStep(tally, e.id, e.data); flow.record("step", e.id, e.ms, e.data);
+          }
           else if (e.type === "done") answerUsage = e.usage || {};
           else if (e.type === "sources") {
             context = e;
@@ -859,12 +880,12 @@
         }
       }
       showCited(bubble, answer);
-      if (context) showContext(bubble, question, context);
+      if (context && context.sources.length) showContext(bubble, question, context);
       addStep(tally, "generate", { usage: answerUsage });
       const total = performance.now() - sentAt, writing = total - firstTokenMs;
       const written = answerUsage.completion_tokens || pieces;
       flow.record("finish", {
-        ms: Math.round(writing), total, firstTokenMs, usage: answerUsage, tokens: { ...tally },
+        ms: Math.round(writing), total, firstTokenMs, usage: answerUsage, tokens: { ...tally }, smallTalk,
         text: `${fmt(answerUsage.prompt_tokens)} tokens read (the whole prompt) → ${fmt(written)} written in ` +
               `${(writing / 1000).toFixed(1)} s (${(written / Math.max(writing / 1000, 0.1)).toFixed(0)} tokens/s) · ` +
               `first words after ${(firstTokenMs / 1000).toFixed(1)} s`,

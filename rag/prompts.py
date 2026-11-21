@@ -1,4 +1,6 @@
 """Prompt templates: the system rules, the fenced documents block, and query rewriting."""
+import re
+
 from rag.retrieval import SearchResult
 
 SYSTEM_PROMPT = """You are the Nodi Tech assistant. You answer questions from Nodi Tech Ltd. employees \
@@ -59,6 +61,104 @@ Assistant: Yes, you can renew a book twice.
 Last message: And what about DVDs?
 Rewritten: Can I renew a borrowed DVD?"""
 
+# --- Answer language ---
+# Rule 6 asks for the user's language, but with English documents in view the 4B model sometimes
+# answers a Bangla question in English, and it cannot tell Bangla typed in English letters
+# ("Banglish") from English at all. So the language is decided in code, and only a Bangla question
+# gets an extra instruction; English questions keep exactly the same prompt.
+BANGLA_SCRIPT = re.compile(r"[ঀ-৿]")
+ASKS_FOR_BANGLA = re.compile(r"\b(?:in|into)\s+(?:bangla|bengali)\b|বাংলায়", re.IGNORECASE)
+BANGLISH_WORDS = frozenset("""
+ami amar amra apni apnar tumi tomar ki keno kobe kokhon kothay kivabe kibhabe koto kotodin kemon
+hoy hobe hoi ache achhe nai nei chuti chhuti din taka bolo bolun janen jante pari parbo dorkar
+korbo korte korle theke jonno ekta bochore mash shomoy somoy
+valo bhalo achi asi acho achen asen dhonnobad allah khoda hafez
+""".split())
+
+BANGLA_INSTRUCTION = (
+    "Answer in Bangla (বাংলা), even though the documents are in English. Translate the facts exactly, "
+    "including dates, times, numbers and amounts. Day names: Sunday = রবিবার, Monday = সোমবার, "
+    "Tuesday = মঙ্গলবার, Wednesday = বুধবার, Thursday = বৃহস্পতিবার, Friday = শুক্রবার, Saturday = শনিবার. "
+    "Cite the document each fact comes from. Keep file names in [square brackets], codes and product names "
+    "as written."
+)
+
+
+def wants_bangla(question: str) -> bool:
+    """Bangla letters, a request for a Bangla answer, or at least two common Banglish words."""
+    if BANGLA_SCRIPT.search(question) or ASKS_FOR_BANGLA.search(question):
+        return True
+    return sum(word in BANGLISH_WORDS for word in re.findall(r"[a-z]+", question.lower())) >= 2
+
+
+# --- Small talk ---
+# Greetings, thanks and "how are you" are not questions about the documents. Sent through the normal
+# pipeline they came back as "the documents don't say" or as random facts, and the 4B model's own Bangla
+# small talk was clumsy ("আপনার ধন্যবাদ!"). The set is small, so a message made only of small talk gets
+# a fixed, hand-written reply: no document search, no LLM call.
+SMALL_TALK = {  # what the user is doing → the phrases that say it
+    "salam": ["salam", "assalamu alaikum", "assalamualaikum", "asalamualaikum", "as salamu alaykum",
+              "সালাম", "আসসালামু আলাইকুম"],
+    "greeting": ["hi", "hii", "hello", "hey", "hey there", "good morning", "good afternoon", "good evening",
+                 "হাই", "হ্যালো", "নমস্কার", "শুভ সকাল", "শুভ সন্ধ্যা"],
+    "how_are_you": ["how are you", "how r u", "how are you doing", "kemon acho", "kemon achen", "kemon asen",
+                    "kemon aso", "কেমন আছ", "কেমন আছো", "কেমন আছেন"],
+    "fine": ["i am fine", "i'm fine", "im fine", "fine", "good", "great", "valo asi", "valo achi", "bhalo achi",
+             "bhalo asi", "alhamdulillah", "ভালো আছি", "ভালো", "আলহামদুলিল্লাহ"],
+    "thanks": ["thanks", "thank you", "thanks a lot", "thank you so much", "thx", "dhonnobad", "ধন্যবাদ",
+               "অনেক ধন্যবাদ"],
+    "ok": ["ok", "okay", "ঠিক আছে", "thik ache", "accha", "আচ্ছা"],
+    "bye": ["bye", "goodbye", "see you", "allah hafez", "khoda hafez", "আল্লাহ হাফেজ", "খোদা হাফেজ", "বিদায়"],
+    "filler": ["and you", "you", "আপনি", "tumi", "apni", "o"],
+}
+SMALL_TALK_PHRASES = sorted(((phrase, intent) for intent, phrases in SMALL_TALK.items() for phrase in phrases),
+                            key=lambda item: len(item[0]), reverse=True)  # "thank you so much" before "thank you"
+
+SMALL_TALK_REPLIES = {  # intent → (English, Bangla), in the order the parts are said
+    "salam": ("Wa alaikum assalam!", "ওয়ালাইকুম আসসালাম!"),
+    "greeting": ("Hello!", "হ্যালো!"),
+    "how_are_you": ("I'm doing well, thank you.", "আমি ভালো আছি, ধন্যবাদ।"),
+    "fine": ("Glad to hear that!", "শুনে ভালো লাগলো!"),
+    "thanks": ("You're welcome!", "আপনাকেও ধন্যবাদ!"),
+    "ok": ("Okay!", "ঠিক আছে!"),
+    "bye": ("Goodbye, have a nice day!", "আল্লাহ হাফেজ, ভালো থাকবেন!"),
+}
+SMALL_TALK_OFFER = ("Ask me anything about Nodi Tech: HR and leave, IT security, expenses or the NodiDesk product.",
+                    "Nodi Tech-এর HR ও ছুটি, IT নিরাপত্তা, খরচ বা NodiDesk নিয়ে যেকোনো প্রশ্ন করুন।")
+
+
+def small_talk_intents(message: str) -> list[str]:
+    """What the user is doing, if the message is made only of small talk; [] for anything else."""
+    text = " " + re.sub(r"[^\w\sঀ-৿']+", " ", message.lower()) + " "
+    if not text.strip() or len(text.split()) > 8:
+        return []
+    found = []
+    for phrase, intent in SMALL_TALK_PHRASES:  # whole phrases only (spaces around them)
+        while f" {phrase} " in text:
+            text = text.replace(f" {phrase} ", " ", 1)
+            found.append(intent)
+    return found if not text.strip() else []
+
+
+def is_small_talk(message: str) -> bool:
+    return bool(small_talk_intents(message))
+
+
+def small_talk_reply(message: str) -> str | None:
+    """A fixed reply in the user's language, or None when the message is a real question."""
+    found = small_talk_intents(message)
+    if not found:
+        return None
+    intents = set(found)
+    if "salam" in intents:
+        intents.discard("greeting")  # "salam, hi" is answered once
+    bangla = wants_bangla(message)
+    parts = [replies[bangla] for intent, replies in SMALL_TALK_REPLIES.items() if intent in intents]
+    if "bye" not in intents:
+        parts.append(SMALL_TALK_OFFER[bangla])
+    return " ".join(parts)
+
+
 REWRITE_ANSWER_CHARS = 300  # earlier answers are trimmed in the rewrite prompt; the topic is near the start
 
 
@@ -77,6 +177,8 @@ def build_answer_messages(
     question_block = f"Question: {question}"
     if search_query and search_query != question:
         question_block += f"\n(In this conversation, that means: {search_query})"
+    if wants_bangla(question):
+        question_block += f"\n\n{BANGLA_INSTRUCTION}"  # last, where a small model pays most attention
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
         *history,
