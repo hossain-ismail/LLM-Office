@@ -174,37 +174,63 @@
   .timing .ms2 { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 
-  /* LangChain view: which LangChain pieces did each stage's work (only with the LangChain engine) */
+  /* LangChain view: an assembly line of small machines (only with the LangChain engine) */
   .lc-pill { display: none; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; background: var(--lc-soft); color: var(--lc); border: 1px solid var(--lc); white-space: nowrap; }
   body.lc-on .lc-pill { display: inline-block; }
   .lc-only { display: none; }
   body.lc-on .lc-only { display: block; }
-  body.lc-on.lc-hidden .lc, body.lc-on.lc-hidden .lc-card, body.lc-on.lc-hidden .lc-trace, body.lc-on.lc-hidden .learn-lc { display: none; }
-  .learn-lc:empty { display: none !important; }
-  .learn-lc { display: none; margin-top: 4px; padding: 6px 8px; border-radius: 6px; background: var(--lc-soft); color: var(--text); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
-  body.lc-on .node.show-learn .learn-lc, body.lc-on.learn-all .learn-lc { display: block; }
-  body.lc-on.lc-hidden .node.show-learn .learn-lc, body.lc-on.lc-hidden.learn-all .learn-lc { display: none; }
-  .lc-card { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--lc); border-radius: 10px; background: var(--lc-soft); font-size: 12px; }
-  .lc-card summary { cursor: pointer; font-weight: 600; color: var(--lc); }
-  .lc-card p { margin: 6px 0 0; line-height: 1.5; }
-  .lc-card code, .lc-code { font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
-  .lc-toggle { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 4px; margin-bottom: 8px; cursor: pointer; }
-  .lc-toggle input { flex: none; margin: 0; padding: 0; }
-  .lc { margin-top: 6px; padding: 6px 8px; border-left: 3px solid var(--lc); border-radius: 4px; background: var(--lc-soft); font-size: 11.5px; }
-  .lc-chips { display: flex; flex-wrap: wrap; gap: 4px; }
-  .lc-chip { padding: 0 6px; border-radius: 4px; border: 1px solid var(--lc); color: var(--lc); font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; cursor: help; animation: pop .35s ease-out both; }
-  .lc-code { margin: 4px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--code); color: var(--text); overflow-x: auto; white-space: pre; }
-  .lc details { margin-top: 4px; }
-  .lc summary { color: var(--lc); font-size: 11.5px; }
+  #view-lc { display: none; }
+  body.lc-on.view-lc #view-lc { display: block; }
+  body.lc-on.view-lc #view-pipeline { display: none; }
+  .tabs { display: none; gap: 6px; margin: 0 0 10px; }
+  body.lc-on .tabs { display: flex; }
+  .tabs button { flex: 1; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); cursor: pointer; font-size: 12.5px; }
+  .tabs button.on { border-color: var(--lc); background: var(--lc-soft); color: var(--lc); font-weight: 600; }
+  .lcv-intro { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--lc-soft); border: 1px solid var(--lc); font-size: 12.5px; line-height: 1.55; }
+  .lcv-intro b { color: var(--lc); }
+  .lcv-intro .belt-demo { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--panel); border: 1px solid var(--lc); font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--lc); }
+  .lcv-line { margin: 0 0 14px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; }
+  .lcv-line h3 { margin: 0; font-size: 13.5px; }
+  .lcv-line .sub { margin: 2px 0 8px; color: var(--muted); font-size: 12px; }
+  .chainbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 0 8px; padding: 6px 8px; border-radius: 8px; background: var(--code); font: 11.5px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .chainbar .pill { padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--muted); transition: all .3s; }
+  .chainbar .pill.active { border-color: var(--lc); background: var(--lc-soft); color: var(--lc); animation: pulse 1.1s ease-in-out infinite; }
+  .chainbar .pill.done { border-color: var(--lc); background: var(--lc); color: #fff; }
+  .chainbar .pill.skipped { border-style: dashed; opacity: .6; }
+  .chainbar .bar-sep { color: var(--muted); font-weight: 700; }
+  .machine { position: relative; padding: 8px 10px 8px 46px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); transition: border-color .3s, background .3s, opacity .3s; }
+  .machine .icon { position: absolute; left: 9px; top: 7px; width: 28px; height: 28px; display: grid; place-items: center; font-size: 17px; border-radius: 8px; background: var(--code); }
+  .machine .m-name { font-weight: 600; font-size: 13.5px; }
+  .machine .m-time { float: right; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .machine .m-job { font-size: 12px; color: var(--muted); }
+  .machine .m-out { margin-top: 4px; font-size: 12px; overflow-wrap: anywhere; }
+  .machine .m-out:empty { display: none; }
+  .machine .m-out b { color: var(--lc); font-weight: 600; }
+  .machine.idle { opacity: .55; }
+  .machine.active { border-color: var(--lc); background: var(--lc-soft); opacity: 1; animation: pulse 1.1s ease-in-out infinite; }
+  .machine.done { border-color: var(--lc); opacity: 1; }
+  .machine.done .icon { background: var(--lc); filter: none; }
+  .machine.skipped { border-style: dashed; opacity: .7; }
+  .m-more-btn { margin-left: 4px; padding: 0 6px; border: 1px solid var(--border); border-radius: 999px; background: none; color: var(--muted); font-size: 10.5px; cursor: pointer; vertical-align: 1px; }
+  .m-more { display: none; margin-top: 6px; padding: 6px 8px; border-radius: 6px; background: var(--code); font-size: 12px; line-height: 1.5; }
+  .machine.open .m-more { display: block; }
+  .m-more .cls { display: inline-block; margin-bottom: 4px; padding: 0 6px; border-radius: 4px; border: 1px solid var(--lc); color: var(--lc); font: 600 11px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .m-more pre, .lc-code { margin: 4px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--bg); overflow-x: auto; white-space: pre; font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .belt { position: relative; height: 16px; width: 2px; margin: 0 auto; background: var(--border); transition: background .3s; }
+  .belt.done { background: var(--lc); }
+  .belt.live { background: var(--lc); }
+  .belt.live::after { content: ""; position: absolute; left: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--lc); animation: travel .6s linear infinite; }
+  .lc-dev { margin: 0 0 10px; font-size: 12px; }
+  .lc-dev summary { cursor: pointer; color: var(--muted); }
+  .lc-trace { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; font-size: 11.5px; }
+  .lc-trace:empty { display: none; }
+  .lc-trace h3 { margin: 0 0 4px; font-size: 12px; color: var(--lc); }
   .lc-runs { margin-top: 4px; }
   .lc-run { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; font: 11px ui-monospace, SFMono-Regular, Menlo, monospace; line-height: 1.6; }
   .lc-run .rn { overflow-wrap: anywhere; }
   .lc-run .rt { color: var(--muted); font-variant-numeric: tabular-nums; margin-left: auto; text-align: right; }
   .lc-run .kind { color: var(--lc); }
   .lc-run.cancelled .rn { text-decoration: line-through; opacity: .7; }
-  .lc-trace { margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--lc); border-radius: 10px; font-size: 11.5px; }
-  .lc-trace:empty { display: none; }
-  .lc-trace h3 { margin: 0 0 4px; font-size: 12px; color: var(--lc); }
 
   /* Phones and small tablets: roomy tap targets, no iOS input zoom, notch-safe edges */
   header, form { padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
@@ -276,21 +302,31 @@
     </div>
     <p class="flow-total" id="flow-total">Ask a question to watch it travel through the system.</p>
     <p class="flow-session" id="flow-session"></p>
-    <details class="lc-card lc-only" id="lc-card">
-      <summary>How LangChain builds this answer</summary>
-      <p>Every box below is a LangChain <b>Runnable</b>: something with <code>.invoke()</code> (one answer) and <code>.stream()</code> (piece by piece).
-         The pipe <code>|</code> chains Runnables, so <code>prompt | llm | parser</code> sends the prompt's output to the model and the model's output to the parser.
-         LangChain also tells a <b>callback handler</b> when each run starts and ends: the green <i>runs</i> in each step, and the trace at the bottom, are that report, not a simulation.</p>
-      <p><code>ChatPromptTemplate</code> fills the prompt · <code>ChatOllama</code> is the model · <code>OllamaEmbeddings</code> makes vectors ·
-         <code>BaseRetriever</code> finds chunks · <code>EnsembleRetriever</code> merges lists · <code>@tool</code> lets the model call our function ·
-         <code>InMemoryChatMessageHistory</code> is the memory.</p>
-    </details>
-    <label class="lc-toggle lc-only"><input type="checkbox" id="lc-show" checked> Show the LangChain parts in every step</label>
+    <div class="tabs" id="flow-tabs">
+      <button type="button" data-view="lc" class="on">LangChain view</button>
+      <button type="button" data-view="pipeline">Pipeline view</button>
+    </div>
+
+    <div id="view-lc">
+      <div class="lcv-intro">
+        <b>LangChain is an assembly line.</b> Each machine does one small job and hands its result to the next.
+        The pipe <span class="belt-demo">|</span> is the conveyor belt between machines.
+        Ask a question and watch it go through three lines: understand it, find the facts, write the answer.
+        Everything shown is real, from your question. Press <b>ⓘ</b> on a machine to see its code.
+      </div>
+      <div id="lcv-lines"></div>
+      <details class="lc-dev">
+        <summary>For developers: every run LangChain reported</summary>
+        <div class="lc-trace" id="lc-trace"></div>
+      </details>
+    </div>
+
+    <div id="view-pipeline">
     <div class="legend"><span>waiting</span><span class="l-run">running</span><span class="l-done">done</span><span class="l-skip">skipped</span></div>
     <label class="learn-toggle"><input type="checkbox" id="learn-all"> Explain every step (or press ⓘ on one)</label>
     <div class="timing" id="flow-timing"></div>
-    <div class="lc-trace lc-only" id="lc-trace"></div>
     <div id="flow-chart"></div>
+    </div>
   </aside>
 </div>
 
@@ -395,61 +431,184 @@
   const ORDER = FLOW.map((n) => n.id);
   const nodes = {}, edges = {};
 
-  // --- LangChain view ---
-  // Each step from the LangChain engine carries "lc": the components used, the code, and the runs
-  // LangChain's callback handler reported (name, kind, milliseconds, tokens).
-  const LC_LEARN = {
-    receive: "LangChain: InMemoryChatMessageHistory is the memory object. It stores messages and the engine trims it to 6 turns.",
-    rewrite: "LangChain: prompt | llm | parser is an LCEL chain. .invoke() runs the three Runnables in order; the callback handler reports one run for the chain and one for each part.",
-    embed: "LangChain: OllamaEmbeddings.embed_query is the standard Embeddings interface. Swapping bge-m3 for another provider would not change the rest of the code.",
-    vector: "LangChain: a Retriever takes a question and returns Documents (text + metadata). Ours is a BaseRetriever subclass with one method, _get_relevant_documents.",
-    bm25: "LangChain: the keyword search is also a BaseRetriever, so both searches look the same to the code that uses them.",
-    rrf: "LangChain: EnsembleRetriever is built for this: give it retrievers and weights, it merges the lists by Reciprocal Rank Fusion.",
-    rerank: "LangChain: a document compressor takes Documents and returns fewer, better ones. Ours scores them with the cross-encoder.",
-    current: "LangChain: RunnableLambda turns any Python function into a Runnable, so it can sit in a pipeline and be traced like the rest.",
-    tool: "LangChain: @tool wraps a function with a name, description and argument schema. bind_tools shows them to the model; the model's request comes back as ai_message.tool_calls and tool.invoke() runs it.",
-    prompt: "LangChain: ChatPromptTemplate has slots. MessagesPlaceholder takes the whole history (and the tool result) as messages; the other {variables} are filled with text.",
-    generate: "LangChain: .stream() on the chain yields the answer piece by piece, and StrOutputParser turns each chunk into text. Token counts come from the model's usage metadata.",
-    done: "LangChain: the new question and answer are added to InMemoryChatMessageHistory for the next turn.",
-  };
+  // --- LangChain view: an assembly line of small machines ---
+  // The server sends, with every step, "lc": the LangChain parts used and the runs LangChain's callback
+  // handler reported. This view turns them into machines: plain name, one-line job, real output, and (on ⓘ) the code.
   let lcEngine = false;
+  const MACHINES = {
+    memory: { icon: "🗂️", name: "Memory", cls: "InMemoryChatMessageHistory", job: "Remembers the last 6 questions and answers.",
+              code: "history = InMemoryChatMessageHistory()\nhistory.add_user_message(question)\nhistory.add_ai_message(answer)" },
+    prompt1: { icon: "📝", name: "Prompt form", cls: "ChatPromptTemplate", job: "A form with blanks. It pastes in the chat so far and your new message.",
+               code: "prompt = ChatPromptTemplate.from_messages([\n  SystemMessage(REWRITE_PROMPT),\n  (\"human\", \"Conversation:\\n{transcript}\\nLast message: {question}\"),\n])" },
+    llm1: { icon: "🧠", name: "The LLM", cls: "ChatOllama", job: "The language model (qwen3.5). It rewrites your follow-up as a full question.",
+            code: "llm = ChatOllama(model=\"qwen3.5\")" },
+    parser1: { icon: "✂️", name: "Text cutter", cls: "StrOutputParser", job: "The model returns a message object. This keeps only the text.",
+               code: "rewrite = prompt | llm | StrOutputParser()\nrewrite.invoke({\"transcript\": ..., \"question\": ...})" },
+    embed: { icon: "🔢", name: "Number maker", cls: "OllamaEmbeddings", job: "Turns the question into 1,024 numbers, so similar meanings get similar numbers.",
+             code: "embeddings = OllamaEmbeddings(model=\"bge-m3\")\nvector = embeddings.embed_query(question)" },
+    vector: { icon: "🧭", name: "Search by meaning", cls: "BaseRetriever", job: "Finds the 20 chunks whose numbers are closest to the question's.",
+              code: "class QdrantChunkRetriever(BaseRetriever):\n  def _get_relevant_documents(self, query, *, run_manager):\n    vector = self.embeddings.embed_query(query)\n    return [Document(...) for hit in qdrant.query_points(...)]\n\ndocs = retriever.invoke(question)" },
+    bm25: { icon: "🔤", name: "Search by words", cls: "BaseRetriever", job: "Finds chunks that contain the question's words. Good for exact codes like ND-1042.",
+            code: "class BM25ChunkRetriever(BaseRetriever):\n  def _get_relevant_documents(self, query, *, run_manager):\n    scores = self.bm25.get_scores(tokenize(query))\n    return [Document(...) for the best chunks]" },
+    ensemble: { icon: "🤝", name: "List merger", cls: "EnsembleRetriever", job: "Merges the two lists. A chunk both searches found rises to the top.",
+                code: "ensemble = EnsembleRetriever(retrievers=[vector, bm25], weights=[1, 1], c=60)\nfused = ensemble.weighted_reciprocal_rank([vector_docs, bm25_docs])" },
+    rerank: { icon: "⚖️", name: "Careful reader", cls: "BaseDocumentCompressor", job: "Reads the question and each chunk together, and keeps the best 5.",
+              code: "class CrossEncoderReranker(BaseDocumentCompressor):\n  def compress_documents(self, documents, query, callbacks=None):\n    scores = cross_encoder.score(query, [d.page_content for d in documents])\n    return the top 5 by score" },
+    current: { icon: "🧹", name: "Newest first", cls: "RunnableLambda", job: "Puts chunks from outdated documents last.",
+               code: "prefer_current = RunnableLambda(\n  lambda docs: sorted(docs, key=lambda d: d.metadata[\"superseded\"]))" },
+    tool: { icon: "🧮", name: "Calculator tool", cls: "@tool", job: "If the question has an amount, the LLM may ask this calculator who must approve it.",
+            code: "@tool(\"calculate_expense_approval\", args_schema=ExpenseArgs)\ndef expense_approval_tool(amount): ...\n\nllm_with_tools = llm.bind_tools([expense_approval_tool])\nresult = expense_approval_tool.invoke(ai.tool_calls[0])  # a ToolMessage" },
+    prompt2: { icon: "📝", name: "Prompt form", cls: "ChatPromptTemplate", job: "A bigger form: the rules, the chat so far, the 5 chunks and your question.",
+               code: "prompt = ChatPromptTemplate.from_messages([\n  SystemMessage(SYSTEM_PROMPT),\n  MessagesPlaceholder(\"history\"),\n  (\"human\", \"{documents}\\n\\n{reminder}\\n\\n{question_block}\"),\n  MessagesPlaceholder(\"tool_messages\", optional=True),\n])" },
+    llm2: { icon: "🧠", name: "The LLM", cls: "ChatOllama", job: "Reads the whole form, then writes the answer one piece at a time.",
+            code: "answer = prompt | llm | StrOutputParser()\nfor piece in answer.stream(variables):\n  send(piece)" },
+    parser2: { icon: "✂️", name: "Text cutter", cls: "StrOutputParser", job: "Turns each piece the model writes into plain text for your screen.",
+               code: "StrOutputParser()  # message chunk -> text" },
+    save: { icon: "💾", name: "Memory", cls: "InMemoryChatMessageHistory", job: "Saves this question and answer for the next turn.",
+            code: "history.add_user_message(question)\nhistory.add_ai_message(answer)" },
+  };
+  const LC_LINES = [
+    { title: "Line 1 · Understand the question", sub: "Only for follow-ups such as “And sick leave?”. The first question skips it.",
+      machines: ["memory", "prompt1", "llm1", "parser1"],
+      chain: [["prompt", "prompt1"], ["llm", "llm1"], ["parser", "parser1"]] },
+    { title: "Line 2 · Find the facts", sub: "Two searches run, their lists are merged, and the best 5 chunks are kept.",
+      machines: ["embed", "vector", "bm25", "ensemble", "rerank", "current", "tool"],
+      chain: [["embeddings", "embed"], ["2 retrievers", "bm25"], ["ensemble", "ensemble"], ["reranker", "rerank"], ["filter", "current"]] },
+    { title: "Line 3 · Write the answer", sub: "The form is filled, the LLM writes, and the turn is saved.",
+      machines: ["prompt2", "llm2", "parser2", "save"],
+      chain: [["prompt", "prompt2"], ["llm", "llm2"], ["parser", "parser2"]] },
+  ];
+  const LC_SEQ = LC_LINES.flatMap((l) => l.machines);
+  const machineEls = {}, beltEls = {}, pillEls = {}, machineState = {};
 
-  function lcBlock(lc) {
-    const box = el("div", "lc");
-    const chips = el("div", "lc-chips");
-    lc.components.forEach((c, i) => {
-      const chip = el("span", "lc-chip", c.name);
-      chip.title = `${c.module}: ${c.role}`;
-      chip.style.animationDelay = `${i * 90}ms`;
-      chips.appendChild(chip);
-    });
-    box.appendChild(chips);
-    const runs = lc.runs || [];
-    if (runs.length) {
-      const list = el("div", "lc-runs");
-      runs.forEach((r) => {
-        const row = el("div", `lc-run${r.cancelled ? " cancelled" : ""}`);
-        const extra = [r.tokens ? `${fmt(r.tokens[0])}→${fmt(r.tokens[1])} tok` : "", r.documents !== undefined ? `${r.documents} docs` : "",
-                       r.cancelled ? "stopped early" : ""].filter(Boolean).join(" · ");
-        const name = el("span", "rn");
-        name.style.paddingLeft = `${r.depth * 12}px`;
-        name.append(el("span", "kind", `${r.type} `), document.createTextNode(r.name));
-        row.append(name, el("span", "rt", `${extra ? extra + " · " : ""}${r.ms >= 1000 ? (r.ms / 1000).toFixed(1) + " s" : r.ms + " ms"}`));
-        list.appendChild(row);
+  function buildLcView() {
+    const root = $("lcv-lines");
+    root.replaceChildren();
+    LC_LINES.forEach((line) => {
+      const box = el("div", "lcv-line");
+      box.append(el("h3", "", line.title), el("p", "sub", line.sub));
+      const bar = el("div", "chainbar");
+      line.chain.forEach(([label, id], i) => {
+        if (i) bar.appendChild(el("span", "bar-sep", "|"));
+        const pill = el("span", "pill", label);
+        (pillEls[id] = pillEls[id] || []).push(pill);
+        bar.appendChild(pill);
       });
-      box.appendChild(list);
-    }
-    const code = el("details");
-    code.append(el("summary", "", "The code"), el("pre", "lc-code", lc.code));
-    box.appendChild(code);
-    return box;
+      box.appendChild(bar);
+      line.machines.forEach((id, i) => {
+        const m = MACHINES[id];
+        const card = el("div", "machine idle");
+        const more = el("button", "m-more-btn", "ⓘ");
+        more.type = "button";
+        more.title = "Show the code";
+        more.addEventListener("click", () => card.classList.toggle("open"));
+        const name = el("div", "m-name", m.name);
+        name.appendChild(more);
+        const detail = el("div", "m-more");
+        detail.append(el("span", "cls", m.cls), el("pre", "", m.code));
+        card.append(el("div", "icon", m.icon), el("span", "m-time"), name, el("div", "m-job", m.job), el("div", "m-out"), detail);
+        machineEls[id] = card;
+        machineState[id] = "idle";
+        if (i) { const belt = el("div", "belt"); beltEls[id] = belt; box.appendChild(belt); }
+        box.appendChild(card);
+      });
+      root.appendChild(box);
+    });
   }
+
+  function lcSet(id, state, out, ms) {
+    const card = machineEls[id];
+    if (!card) return;
+    machineState[id] = state;
+    card.className = `machine ${state}${card.classList.contains("open") ? " open" : ""}`;
+    if (out !== undefined) card.querySelector(".m-out").replaceChildren(...(Array.isArray(out) ? out : [out]));
+    card.querySelector(".m-time").textContent = ms === undefined || ms === null ? "" : ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${ms} ms`;
+    const belt = beltEls[id];
+    if (belt) belt.className = `belt ${state === "active" ? "live" : state === "idle" ? "" : "done"}`;
+    (pillEls[id] || []).forEach((pill) => { pill.className = `pill ${state === "idle" ? "" : state}`; });
+  }
+
+  const lcBold = (label, text) => { const d = el("div"); d.append(el("b", "", label), document.createTextNode(text)); return d; };
+  const lcShort = (text, n = 90) => text.length > n ? text.slice(0, n - 1) + "…" : text;
+  const lcRun = (data, cls) => ((data.lc && data.lc.runs) || []).find((r) => r.name === cls);
+  const lcMs = (run) => run ? Math.round(run.ms) : undefined;
+  const lcTok = (run) => run && run.tokens ? ` (${fmt(run.tokens[0])} tokens read → ${fmt(run.tokens[1])} written)` : "";
+  const lcTop = (d) => d.top && d.top.length ? `best: ${d.top[0].source}` : "nothing found";
+
+  const lcView = {
+    reset() {
+      LC_SEQ.forEach((id) => lcSet(id, "idle", "", null));
+      lcSet("memory", "active");
+    },
+    next(after) {
+      const next = LC_SEQ[LC_SEQ.indexOf(after) + 1];
+      if (next && machineState[next] === "idle") lcSet(next, "active");
+    },
+    step(id, ms, data) {
+      switch (id) {
+        case "receive":
+          lcSet("memory", "done", lcBold("Out: ", `${data.history_turns} earlier turn(s) found`), ms);
+          this.next("memory");
+          break;
+        case "rewrite":
+          if (data.skipped) {
+            ["prompt1", "llm1", "parser1"].forEach((m) => lcSet(m, "skipped", "First question: nothing to rewrite"));
+          } else {
+            lcSet("prompt1", "done", lcBold("Out: ", "a form with the chat and your message filled in"), lcMs(lcRun(data, "ChatPromptTemplate")));
+            lcSet("llm1", "done", lcBold("Out: ", `“${lcShort(data.rewritten)}”${lcTok(lcRun(data, "ChatOllama"))}`), lcMs(lcRun(data, "ChatOllama")));
+            lcSet("parser1", "done", lcBold("Out: ", data.rewritten === data.original ? "the same question (already complete)" : "the text, ready to search with"), lcMs(lcRun(data, "StrOutputParser")));
+          }
+          this.next("parser1");
+          break;
+        case "embed":
+          lcSet("embed", "done", [lcBold("In: ", "the question as text"),
+                                  lcBold("Out: ", `${data.dims} numbers [${data.preview.join(", ")}, …]`)], ms);
+          this.next("embed");
+          break;
+        case "vector": lcSet("vector", "done", lcBold("Out: ", `${data.count} chunks · ${lcTop(data)}`), ms); this.next("vector"); break;
+        case "bm25": lcSet("bm25", "done", lcBold("Out: ", data.count ? `${data.count} chunks · ${lcTop(data)}` : "no chunk shares a word with the question"), ms); this.next("bm25"); break;
+        case "rrf": lcSet("ensemble", "done", lcBold("Out: ", `${data.count} unique chunks; ${data.in_both} were found by both searches`), ms); this.next("ensemble"); break;
+        case "rerank": lcSet("rerank", "done", lcBold("Out: ", `the best 5 · ${lcTop(data)}`), ms); this.next("rerank"); break;
+        case "current":
+          lcSet("current", "done", lcBold("Out: ", data.moved_down ? `${data.moved_down} outdated chunk(s) moved to the end` : "no outdated chunk among the 5"), ms);
+          this.next("current");
+          break;
+        case "tool":
+          if (data.skipped) lcSet("tool", "skipped", "No amount in the question: no calculator needed");
+          else if (!data.calls.length) lcSet("tool", "done", lcBold("Out: ", "the LLM decided it did not need the calculator"), ms);
+          else lcSet("tool", "done", data.calls.map((c) => lcBold(`${c.name}(${Object.values(c.arguments).join(", ")}) → `, c.result.conclusion || c.result.error)), ms);
+          this.next("tool");
+          break;
+        case "prompt":
+          lcSet("prompt2", "done", lcBold("Out: ", `one form, about ${fmt(data.approx_tokens)} tokens: rules, chat, ${data.passages} chunks, question`), lcMs(lcRun(data, "ChatPromptTemplate")));
+          this.next("prompt2");
+          break;
+        case "smalltalk":
+          LC_SEQ.filter((m) => m !== "memory" && m !== "save").forEach((m) =>
+            lcSet(m, "skipped", "Not needed: a greeting gets a fixed reply, no search and no LLM"));
+          lcSet("save", "active");
+          break;
+      }
+    },
+    generating(count, firstTokenMs) {
+      lcSet("llm2", "active", `${count} pieces written so far · first words after ${(firstTokenMs / 1000).toFixed(1)} s`);
+      if (machineState.parser2 === "idle") lcSet("parser2", "active");
+    },
+    finish(stats) {
+      if (stats.smallTalk) { lcSet("save", "done", lcBold("Out: ", "the fixed reply was saved to memory")); return; }
+      const g = (stats.lc && stats.lc.generate) || { runs: [] };
+      const llm = g.runs.find((r) => r.name === "ChatOllama");
+      lcSet("llm2", "done", lcBold("Out: ", `the answer${lcTok(llm)}`), stats.ms);
+      lcSet("parser2", "done", lcBold("Out: ", "plain text, piece by piece, to your screen"), lcMs(g.runs.find((r) => r.name === "StrOutputParser")));
+      lcSet("save", "done", lcBold("Out: ", "saved: the next question can refer back to this one"));
+    },
+  };
 
   // The report of every run in this question, in the order they started: what LangChain's callback handler saw.
   function drawLcTrace(runs) {
     const box = $("lc-trace");
     if (!runs.length) { box.replaceChildren(); return; }
-    box.replaceChildren(el("h3", "", `LangChain run trace · ${runs.length} runs`));
+    box.replaceChildren(el("h3", "", `${runs.length} runs`));
     const list = el("div", "lc-runs");
     runs.forEach((r) => {
       const row = el("div", `lc-run${r.cancelled ? " cancelled" : ""}`);
@@ -460,7 +619,7 @@
       row.append(name, el("span", "rt", `${r.stage} · ${note}${r.ms >= 1000 ? (r.ms / 1000).toFixed(1) + " s" : r.ms + " ms"}`));
       list.appendChild(row);
     });
-    box.append(list, el("div", "math", "Indented runs happen inside the run above them. Each stage's own runs are also inside its box."));
+    box.append(list, el("div", "math", "Indented runs happen inside the run above them."));
   }
 
   function buildFlowChart() {
@@ -477,7 +636,7 @@
       learnButton.title = "What does this step do?";
       learnButton.addEventListener("click", () => node.classList.toggle("show-learn"));
       name.append(learnButton, el("span", "tok"));
-      node.append(num, el("span", "ms"), name, el("div", "tech", n.tech), el("div", "learn", LEARN[n.id]), el("div", "learn-lc", LC_LEARN[n.id] || ""), el("div", "detail"));
+      node.append(num, el("span", "ms"), name, el("div", "tech", n.tech), el("div", "learn", LEARN[n.id]), el("div", "detail"));
       nodes[n.id] = node;
       const target = n.lane === "left" ? left : n.lane === "right" ? right : chart;
       // An arrow leads into every node; the two search branches share the arrow into the group.
@@ -678,8 +837,7 @@
       const line = tokenLine(id, data);
       node.querySelector(".detail").replaceChildren(
         ...describe(id, data).map((part) => typeof part === "string" ? el("div", "", part) : part),
-        ...(line ? [el("div", "usage", line)] : []),
-        ...(data.lc ? [lcBlock(data.lc)] : []));
+        ...(line ? [el("div", "usage", line)] : []));
       node.querySelector(".tok").textContent = tokenPill(id, data);
     } else {
       node.querySelector(".tok").textContent = "";
@@ -716,6 +874,7 @@
       this.lcRuns = [];
       $("flow-timing").replaceChildren();
       drawLcTrace([]);
+      lcView.reset();
       ORDER.forEach((id) => setNode(id, "idle"));
       Object.values(nodes).forEach((n) => n.querySelector(".detail").replaceChildren());
       $("flow-total").textContent = "Running…";
@@ -732,7 +891,7 @@
           }
           nodes.generate.querySelector(".detail").textContent =
             "No LLM call: a fixed, hand-written reply in your language (greetings, thanks, how are you)";
-          if (data.lc) nodes.generate.querySelector(".detail").appendChild(lcBlock(data.lc));
+          lcView.step("smalltalk", ms, data);
           setNode("done", "active");
         });
         return;
@@ -740,6 +899,7 @@
       this.play(() => {
         this.timings.push([id, ms]);
         for (const run of (data.lc && data.lc.runs) || []) this.lcRuns.push({ ...run, stage: id });
+        lcView.step(id, ms, data);
         const skipped = (id === "rewrite" || id === "tool") && data.skipped;
         setNode(id, skipped ? "skipped" : "done", ms, data);
         this.activateAfter(id);
@@ -748,13 +908,15 @@
     finish(stats) {
       this.play(() => {
         if (stats.smallTalk) {
+          lcView.finish(stats);
           setNode("done", "done", undefined, { text: "A fixed reply, saved to session memory" });
           $("flow-total").textContent = `Total ${(stats.total / 1000).toFixed(1)} s · small talk: no search, no LLM, 0 tokens`;
           return;
         }
         const lc = stats.lc || {};
-        setNode("generate", "done", stats.ms, { text: stats.text, usage: stats.usage, lc: lc.generate });
-        setNode("done", "done", undefined, { text: "Saved to session memory (the server keeps the last 6 turns)", lc: lc.done });
+        setNode("generate", "done", stats.ms, { text: stats.text, usage: stats.usage });
+        setNode("done", "done", undefined, { text: "Saved to session memory (the server keeps the last 6 turns)" });
+        lcView.finish(stats);
         for (const run of (lc.generate && lc.generate.runs) || []) this.lcRuns.push({ ...run, stage: "generate" });
         drawLcTrace(this.lcRuns);
         $("flow-total").textContent = `Total ${(stats.total / 1000).toFixed(1)} s · ${usageSummary(stats.tokens)}`;
@@ -814,6 +976,7 @@
 
   // Live token counter on the LLM node; not queued, so it moves while the answer streams.
   function showGenerating(count, firstTokenMs) {
+    lcView.generating(count, firstTokenMs);
     nodes.generate.querySelector(".detail").textContent =
       `${count} pieces so far · first words after ${(firstTokenMs / 1000).toFixed(1)} s`;
   }
@@ -1006,17 +1169,21 @@
     form.querySelector("button").disabled = true;
   } else {
     buildFlowChart();
+    buildLcView();
     showWelcome();
     // With the LangChain engine the server says so, and every step also shows the LangChain parts.
     fetch("/api/engine").then((r) => r.ok ? r.json() : null).then((info) => {
       if (!info || info.engine !== "langchain") return;
       lcEngine = true;
-      document.body.classList.add("lc-on");
+      document.body.classList.add("lc-on", "view-lc");
       const v = info.versions || {};
       $("lc-pill").textContent = `🦜 LangChain ${v["langchain-core"] || ""}`.trim();
       $("lc-pill").title = Object.entries(v).map(([name, version]) => `${name} ${version}`).join("\n");
     }).catch(() => {});
-    $("lc-show").addEventListener("change", (e) => document.body.classList.toggle("lc-hidden", !e.target.checked));
+    document.querySelectorAll("#flow-tabs button").forEach((button) => button.addEventListener("click", () => {
+      document.body.classList.toggle("view-lc", button.dataset.view === "lc");
+      document.querySelectorAll("#flow-tabs button").forEach((b) => b.classList.toggle("on", b === button));
+    }));
   }
 </script>
 </body>
