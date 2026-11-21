@@ -96,7 +96,7 @@ h2{font-size:15px;margin:0 0 8px}
     </div>
     <div class="chips" id="chips"></div>
     <div class="ctl">
-      <label>Speed <select id="speed"><option value=".6">Slow</option><option value="1" selected>Normal</option><option value="2">Fast</option><option value="6">Very fast</option></select></label>
+      <label>Speed <select id="speed"><option value=".2">Slow</option><option value=".33" selected>Normal</option><option value=".67">Fast</option><option value="2">Very fast</option></select></label>
       <label><input type="checkbox" id="manual"> Step by step (click "Next step")</label>
       <span>|</span>
       <span>💾 Memory: <b id="mem">0</b> earlier turn(s)</span>
@@ -324,7 +324,7 @@ function compose(c){
 }
 
 /* ---------- the runner ---------- */
-let speed=1,paused=false,manual=false,running=false,runId=0,nextResolve=null,hist=[];
+let speed=.33,paused=false,manual=false,running=false,runId=0,nextResolve=null,hist=[];
 const ABORT={};
 const fmt=ms=>ms>=1000?(ms/1000).toFixed(1)+" s":(ms<10?ms.toFixed(0):Math.round(ms))+" ms";
 function mk(my){
