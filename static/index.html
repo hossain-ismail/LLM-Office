@@ -193,6 +193,17 @@
   .lcv-intro { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--lc-soft); border: 1px solid var(--lc); font-size: 12.5px; line-height: 1.55; }
   .lcv-intro b { color: var(--lc); }
   .lcv-intro .belt-demo { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--panel); border: 1px solid var(--lc); font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--lc); }
+  .who { margin: 0 0 14px; padding: 10px; border: 1px solid var(--lc); border-radius: 12px; }
+  .who h3 { margin: 0; font-size: 13.5px; }
+  .who .sub { margin: 2px 0 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .who-row { display: grid; grid-template-columns: 20px auto 1fr auto; gap: 6px; align-items: baseline; padding: 3px 0; font-size: 12px; animation: pop .35s ease-out both; }
+  .who-row .n { color: var(--muted); font-variant-numeric: tabular-nums; text-align: right; }
+  .who-row .t { overflow-wrap: anywhere; }
+  .who-row .ms { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .actor { display: inline-block; padding: 0 7px; border-radius: 999px; font-size: 10.5px; font-weight: 700; color: #fff; white-space: nowrap; }
+  .who-split { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--muted); }
+  .who-split:empty { display: none; }
+  .who-split .stack { margin: 4px 0; }
   .lcv-line { margin: 0 0 14px; padding: 10px; border: 1px solid var(--border); border-radius: 12px; }
   .lcv-line h3 { margin: 0; font-size: 13.5px; }
   .lcv-line .sub { margin: 2px 0 8px; color: var(--muted); font-size: 12px; }
@@ -319,6 +330,13 @@
         The pipe <span class="belt-demo">|</span> is the conveyor belt between machines.
         Ask a question and watch it go through three lines: understand it, find the facts, write the answer.
         Everything shown is real, from your question. Press <b>ⓘ</b> on a machine to see its code.
+      </div>
+      <div class="who" id="lcv-who">
+        <h3>Who works when</h3>
+        <p class="sub"><b>LangChain always works first.</b> It receives your question and gets everything ready. It calls the
+          LLM (and the other AI models) only when it needs them, and it does the glue work in between.</p>
+        <div id="who-rows"></div>
+        <div class="who-split" id="who-split"></div>
       </div>
       <div id="lcv-lines"></div>
       <details class="lc-dev">
@@ -543,8 +561,50 @@
   const lcTok = (run) => run && run.tokens ? ` (${fmt(run.tokens[0])} tokens read → ${fmt(run.tokens[1])} written)` : "";
   const lcTop = (d) => d.top && d.top.length ? `best: ${d.top[0].source}` : "nothing found";
 
+  // Who does each piece of work, in the order it happens. LangChain is the code that runs everything;
+  // the models and the database are called by it.
+  const ACTORS = {
+    lc: ["🦜 LangChain", "#0f766e"], llm: ["🧠 LLM", "#8e44ad"], embed: ["🔢 Embedding model", "#2f5bea"],
+    rerank: ["⚖️ Reranker model", "#d97706"], db: ["🗄️ Qdrant", "#0e7490"],
+  };
+  const who = { rows: [], totals: {} };
+  function whoAdd(actor, text, ms) {
+    who.rows.push([actor, text, ms]);
+    who.totals[actor] = (who.totals[actor] || 0) + (ms || 0);
+    const [label, color] = ACTORS[actor];
+    const row = el("div", "who-row");
+    const badge = el("span", "actor", label);
+    badge.style.background = color;
+    row.append(el("span", "n", String(who.rows.length)), badge, el("span", "t", text),
+               el("span", "ms", ms === undefined || ms === null ? "" : ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : ms < 1 ? "<1 ms" : `${Math.round(ms)} ms`));
+    $("who-rows").appendChild(row);
+  }
+  function whoReset() {
+    who.rows = []; who.totals = {};
+    $("who-rows").replaceChildren();
+    $("who-split").replaceChildren();
+  }
+  // "Where the time went", by who did the work: LangChain's own code is a few milliseconds; the models are the rest.
+  function whoSummary() {
+    const total = Object.values(who.totals).reduce((a, b) => a + b, 0) || 1;
+    const bar = el("div", "stack"), legend = el("div", "stack-legend");
+    Object.entries(who.totals).filter(([, ms]) => ms > 0).forEach(([actor, ms], i) => {
+      const piece = el("span");
+      piece.style.width = `${Math.max(1, (100 * ms) / total)}%`;
+      piece.style.background = ACTORS[actor][1];
+      piece.style.animationDelay = `${i * 120}ms`;
+      bar.appendChild(piece);
+      const item = el("span"), swatch = el("i");
+      swatch.style.background = ACTORS[actor][1];
+      item.append(swatch, document.createTextNode(`${ACTORS[actor][0].slice(3)} ${ms >= 1000 ? (ms / 1000).toFixed(1) + " s" : Math.round(ms) + " ms"} (${Math.round((100 * ms) / total)}%)`));
+      legend.appendChild(item);
+    });
+    $("who-split").replaceChildren(el("div", "", "Time by who did the work:"), bar, legend);
+  }
+
   const lcView = {
     reset() {
+      whoReset();
       LC_SEQ.forEach((id) => lcSet(id, "idle", "", null));
       lcSet("memory", "active");
     },
@@ -556,12 +616,17 @@
       switch (id) {
         case "receive":
           lcSet("memory", "done", lcBold("Out: ", `${data.history_turns} earlier turn(s) found`), ms);
+          whoAdd("lc", `Receives your question and loads ${data.history_turns} earlier turn(s) from memory`, ms);
           this.next("memory");
           break;
         case "rewrite":
           if (data.skipped) {
             ["prompt1", "llm1", "parser1"].forEach((m) => lcSet(m, "skipped", "First question: nothing to rewrite"));
+            whoAdd("lc", "First question: nothing to rewrite, so the LLM is not called yet", 0);
           } else {
+            whoAdd("lc", "Fills the prompt form with the chat and your message", lcMs(lcRun(data, "ChatPromptTemplate")));
+            whoAdd("llm", `Rewrites your follow-up: “${lcShort(data.rewritten, 60)}”`, lcMs(lcRun(data, "ChatOllama")));
+            whoAdd("lc", "Cuts the text out of the model's message", lcMs(lcRun(data, "StrOutputParser")));
             lcSet("prompt1", "done", lcBold("Out: ", "a form with the chat and your message filled in"), lcMs(lcRun(data, "ChatPromptTemplate")));
             lcSet("llm1", "done", lcBold("Out: ", `“${lcShort(data.rewritten)}”${lcTok(lcRun(data, "ChatOllama"))}`), lcMs(lcRun(data, "ChatOllama")));
             lcSet("parser1", "done", lcBold("Out: ", data.rewritten === data.original ? "the same question (already complete)" : "the text, ready to search with"), lcMs(lcRun(data, "StrOutputParser")));
@@ -569,29 +634,34 @@
           this.next("parser1");
           break;
         case "embed":
+          whoAdd("embed", "Turns the question into 1,024 numbers (LangChain asks for it)", ms);
           lcSet("embed", "done", [lcBold("In: ", "the question as text"),
                                   lcBold("Out: ", `${data.dims} numbers [${data.preview.join(", ")}, …]`)], ms);
           this.next("embed");
           break;
-        case "vector": lcSet("vector", "done", lcBold("Out: ", `${data.count} chunks · ${lcTop(data)}`), ms); this.next("vector"); break;
-        case "bm25": lcSet("bm25", "done", lcBold("Out: ", data.count ? `${data.count} chunks · ${lcTop(data)}` : "no chunk shares a word with the question"), ms); this.next("bm25"); break;
-        case "rrf": lcSet("ensemble", "done", lcBold("Out: ", `${data.count} unique chunks; ${data.in_both} were found by both searches`), ms); this.next("ensemble"); break;
-        case "rerank": lcSet("rerank", "done", lcBold("Out: ", `the best 5 · ${lcTop(data)}`), ms); this.next("rerank"); break;
+        case "vector": whoAdd("db", "Finds the chunks closest in meaning (a LangChain retriever asks it)", ms); lcSet("vector", "done", lcBold("Out: ", `${data.count} chunks · ${lcTop(data)}`), ms); this.next("vector"); break;
+        case "bm25": whoAdd("lc", "Keyword retriever finds chunks with the same words", ms); lcSet("bm25", "done", lcBold("Out: ", data.count ? `${data.count} chunks · ${lcTop(data)}` : "no chunk shares a word with the question"), ms); this.next("bm25"); break;
+        case "rrf": whoAdd("lc", "List merger combines the two lists", ms); lcSet("ensemble", "done", lcBold("Out: ", `${data.count} unique chunks; ${data.in_both} were found by both searches`), ms); this.next("ensemble"); break;
+        case "rerank": whoAdd("rerank", "Reads the question with each chunk and keeps the best 5 (LangChain asks for it)", ms); lcSet("rerank", "done", lcBold("Out: ", `the best 5 · ${lcTop(data)}`), ms); this.next("rerank"); break;
         case "current":
+          whoAdd("lc", "Moves outdated documents to the end", ms);
           lcSet("current", "done", lcBold("Out: ", data.moved_down ? `${data.moved_down} outdated chunk(s) moved to the end` : "no outdated chunk among the 5"), ms);
           this.next("current");
           break;
         case "tool":
-          if (data.skipped) lcSet("tool", "skipped", "No amount in the question: no calculator needed");
-          else if (!data.calls.length) lcSet("tool", "done", lcBold("Out: ", "the LLM decided it did not need the calculator"), ms);
-          else lcSet("tool", "done", data.calls.map((c) => lcBold(`${c.name}(${Object.values(c.arguments).join(", ")}) → `, c.result.conclusion || c.result.error)), ms);
+          if (data.skipped) { lcSet("tool", "skipped", "No amount in the question: no calculator needed"); whoAdd("lc", "No amount in the question: the calculator is not needed", 0); }
+          else if (!data.calls.length) { whoAdd("llm", "Decides it does not need the calculator", ms); lcSet("tool", "done", lcBold("Out: ", "the LLM decided it did not need the calculator"), ms); }
+          else { whoAdd("llm", "Asks for the calculator", lcMs(lcRun(data, "tool_routing"))); whoAdd("lc", "Runs the calculator tool and returns its result", lcMs(lcRun(data, "calculate_expense_approval")));
+            lcSet("tool", "done", data.calls.map((c) => lcBold(`${c.name}(${Object.values(c.arguments).join(", ")}) → `, c.result.conclusion || c.result.error)), ms); }
           this.next("tool");
           break;
         case "prompt":
+          whoAdd("lc", `Fills the big prompt form: rules, chat, ${data.passages} chunks, your question (≈${fmt(data.approx_tokens)} tokens)`, lcMs(lcRun(data, "ChatPromptTemplate")));
           lcSet("prompt2", "done", lcBold("Out: ", `one form, about ${fmt(data.approx_tokens)} tokens: rules, chat, ${data.passages} chunks, question`), lcMs(lcRun(data, "ChatPromptTemplate")));
           this.next("prompt2");
           break;
         case "smalltalk":
+          whoAdd("lc", "A greeting: LangChain sends a fixed reply, and the LLM is never called", ms);
           LC_SEQ.filter((m) => m !== "memory" && m !== "save").forEach((m) =>
             lcSet(m, "skipped", "Not needed: a greeting gets a fixed reply, no search and no LLM"));
           lcSet("save", "active");
@@ -603,9 +673,12 @@
       if (machineState.parser2 === "idle") lcSet("parser2", "active");
     },
     finish(stats) {
-      if (stats.smallTalk) { lcSet("save", "done", lcBold("Out: ", "the fixed reply was saved to memory")); return; }
+      if (stats.smallTalk) { lcSet("save", "done", lcBold("Out: ", "the fixed reply was saved to memory")); whoAdd("lc", "Saves the turn to memory", 0); whoSummary(); return; }
       const g = (stats.lc && stats.lc.generate) || { runs: [] };
       const llm = g.runs.find((r) => r.name === "ChatOllama");
+      whoAdd("llm", `Reads the form, then writes the answer${lcTok(llm)}`, llm ? Math.round(llm.ms) : stats.ms);
+      whoAdd("lc", "Streams the words to your screen and saves the turn to memory", 0);
+      whoSummary();
       lcSet("llm2", "done", lcBold("Out: ", `the answer${lcTok(llm)}`), stats.ms);
       lcSet("parser2", "done", lcBold("Out: ", "plain text, piece by piece, to your screen"), lcMs(g.runs.find((r) => r.name === "StrOutputParser")));
       lcSet("save", "done", lcBold("Out: ", "saved: the next question can refer back to this one"));

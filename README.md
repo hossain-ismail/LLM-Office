@@ -152,7 +152,9 @@ are unchanged apart from sharing prompt text.
 fed by the same events, so you can watch both at once:
 
 - **Pipeline view** (left): the original flow chart.
-- **LangChain view** (right): an assembly line of small machines, in three lines (understand the question, find the
+- **LangChain view** (right): a "Who works when" timeline first (LangChain, LLM, embedding model, reranker, Qdrant,
+  in the order they really work, with a bar of the time each took: LangChain's own code is a few milliseconds, the models are
+  the rest), then an assembly line of small machines, in three lines (understand the question, find the
   facts, write the answer). Each machine has a plain name ("Prompt form", "The LLM", "Text cutter", "Search by
   meaning", "List merger"...), a one-line job, and its real output from your question. The bar above each line shows the
   chain, such as `prompt | llm | parser`, lighting up as it runs; the line between machines is the `|` conveyor belt.
