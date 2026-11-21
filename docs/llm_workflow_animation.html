@@ -84,6 +84,16 @@ th{background:var(--code)}
 .road{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 .road ul{margin:4px 0;padding-left:18px;font-size:13.5px}
 .note{font-size:12.5px;color:var(--mute);margin-top:16px}
+
+.switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer;user-select:none;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-size:14px}
+.switch input{position:absolute;opacity:0;width:0;height:0}
+.slider{position:relative;width:40px;height:22px;border-radius:999px;background:var(--line);transition:background .2s;flex:none}
+.slider::after{content:"";position:absolute;top:3px;left:3px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
+.switch input:checked+.slider{background:var(--warn,#d97706)}
+.switch input:checked+.slider::after{transform:translateX(18px)}
+.switch input:focus-visible+.slider{outline:2px solid var(--accent);outline-offset:2px}
+.switch.on{border-color:var(--warn,#d97706);background:var(--glow)}
+.paused *{animation-play-state:paused !important}
 </style>
 </head>
 <body>
@@ -95,7 +105,7 @@ th{background:var(--code)}
     <div class="bar">
       <input id="q" type="text" placeholder="Ask the office assistant anything..." autocomplete="off">
       <button id="ask" class="primary">Ask</button>
-      <button id="pause" disabled>Pause</button>
+      <label class="switch" id="pausesw" title="Switch on to freeze the animation and read. Switch off to continue. Shortcut: Space"><input type="checkbox" id="pause"><span class="slider"></span><span id="pauselbl">Pause to read</span></label>
       <button id="next" disabled>Next step ▸</button>
     </div>
     <div class="chips" id="chips"></div>
@@ -456,7 +466,7 @@ let speed=.33,paused=false,manual=false,running=false,runId=0,nextResolve=null,h
 function mk(my){
   const alive=()=>{if(my!==runId)throw ABORT};
   return{alive,
-    async sleep(ms){await new Promise(r=>setTimeout(r,ms/speed));alive()},
+    async sleep(ms){let left=ms/speed;while(left>0){const t=Math.min(left,50);await new Promise(r=>setTimeout(r,t));alive();if(!paused)left-=t}},
     async gate(){while(paused){await new Promise(r=>setTimeout(r,80));alive()}},
     async boundary(){await this.gate();if(manual){$("#next").disabled=false;await new Promise(r=>nextResolve=r);$("#next").disabled=true;alive()}}};
 }
@@ -519,7 +529,7 @@ async function runStep(s,c,H){
   el.classList.remove("active");el.classList.add("done");orch(false);
 }
 function resetLane(lane){STEPS.filter(s=>s.lane===lane).forEach(s=>{const e=$("#st-"+s.id);e.className="st"+(s.rag?" rag":"");e.querySelector(".why").textContent=""})}
-function setBusy(b){$("#ask").disabled=b;$("#rebuild").disabled=b;$("#pause").disabled=!b;if(!b){$("#next").disabled=true;paused=false;$("#pause").textContent="Pause"}}
+function setBusy(b){$("#ask").disabled=b;$("#rebuild").disabled=b;if(!b){$("#next").disabled=true;setPaused(false)}}
 async function runLane(lane,c,H){for(const s of STEPS.filter(x=>x.lane===lane))await runStep(s,c,H)}
 
 async function runAll(question,onlyBuild){
@@ -548,7 +558,10 @@ $("#chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(b&
 function go(){const q=$("#q").value.trim();if(q&&!running)runAll(q)}
 $("#ask").onclick=go;
 $("#q").addEventListener("keydown",e=>{if(e.key==="Enter")go()});
-$("#pause").onclick=()=>{paused=!paused;$("#pause").textContent=paused?"Resume":"Pause"};
+function setPaused(v){paused=v;const c=$("#pause");c.checked=v;$("#pausesw").classList.toggle("on",v);$("#pauselbl").textContent=v?"⏸ Paused: read, then switch off":"Pause to read";document.body.classList.toggle("paused",v)}
+$("#pause").onchange=e=>setPaused(e.target.checked);
+document.addEventListener("keydown",e=>{if(e.code==="Space"&&!/^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(e.target.tagName)){e.preventDefault();setPaused(!paused)}});
+
 $("#next").onclick=()=>{if(nextResolve){nextResolve();nextResolve=null}};
 $("#speed").onchange=e=>speed=+e.target.value;
 $("#manual").onchange=e=>{manual=e.target.checked;if(!manual&&nextResolve){nextResolve();nextResolve=null}};
