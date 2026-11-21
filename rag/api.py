@@ -5,7 +5,9 @@ POST /api/chat streams NDJSON: one JSON object per line, so the browser can show
     {"type": "sources", "search_query": "...", "sources": [{"source", "section", "score", "text", "superseded"}, ...],
      "tools": [{"name", "arguments", "result"}, ...]}
     {"type": "token", "text": "..."}            (many)
-    {"type": "done", "usage": {"prompt_tokens", "completion_tokens"}}   or   {"type": "error", "message": "..."}
+    {"type": "done", "usage": {"prompt_tokens", "completion_tokens"}, "lc": {...}}   or   {"type": "error", "message": "..."}
+
+GET /api/engine says which pipeline answers ("langchain" or "classic"; set RAG_ENGINE in .env).
 
 GET /api/documents lists the office documents; GET /api/documents/{source} returns one as parsed text,
 so answers can be checked against what the company provided.
@@ -46,8 +48,8 @@ class SessionStore:
         self._sessions: OrderedDict[str, ChatSession] = OrderedDict()
         self._max = max_sessions
 
-    def get(self, session_id: str) -> ChatSession:
-        session = self._sessions.pop(session_id, None) or ChatSession()
+    def get(self, session_id: str, new_session=ChatSession) -> ChatSession:
+        session = self._sessions.pop(session_id, None) or new_session()
         self._sessions[session_id] = session  # (re)insert as most recently used
         if len(self._sessions) > self._max:
             self._sessions.popitem(last=False)
@@ -68,6 +70,12 @@ def _stream_steps(steps):
         yield _line({"type": "step", **step})
 
 
+def _langchain_versions() -> dict:
+    from importlib.metadata import version
+    return {package: version(package) for package in
+            ("langchain-core", "langchain-ollama", "langchain-classic")}
+
+
 def create_app(engine: ChatEngine | None = None, documents: list[Document] | None = None) -> FastAPI:
     """Pass an engine to skip loading models, and documents to skip parsing data/ (used by tests)."""
 
@@ -84,7 +92,12 @@ def create_app(engine: ChatEngine | None = None, documents: list[Document] | Non
         from rag.retrieval import Retriever
 
         store = open_store()
-        app.state.engine = ChatEngine(Retriever(store, reranker=Reranker()))
+        retriever = Retriever(store, reranker=Reranker())
+        if config.RAG_ENGINE == "langchain":
+            from rag.lc_engine import LangChainChatEngine
+            app.state.engine = LangChainChatEngine(retriever)
+        else:
+            app.state.engine = ChatEngine(retriever)
         yield
         store.close()
 
@@ -94,6 +107,12 @@ def create_app(engine: ChatEngine | None = None, documents: list[Document] | Non
     @app.get("/", include_in_schema=False)
     def index() -> FileResponse:
         return FileResponse(INDEX_HTML)
+
+    @app.get("/api/engine")
+    def engine_info(request: Request) -> dict:
+        """Which pipeline answers: "langchain" (with the library versions) or "classic"."""
+        name = getattr(request.app.state.engine, "name", "classic")
+        return {"engine": name, "versions": _langchain_versions() if name == "langchain" else {}}
 
     @app.get("/api/documents")
     def list_documents(request: Request) -> list[dict]:
@@ -113,7 +132,7 @@ def create_app(engine: ChatEngine | None = None, documents: list[Document] | Non
     # do not freeze the server.
     @app.post("/api/chat")
     def chat(body: ChatRequest, request: Request) -> StreamingResponse:
-        session = request.app.state.sessions.get(body.session_id)
+        session = request.app.state.sessions.get(body.session_id, request.app.state.engine.new_session)
 
         def events() -> Iterator[str]:
             try:
@@ -136,7 +155,7 @@ def create_app(engine: ChatEngine | None = None, documents: list[Document] | Non
                 })
                 for token in reply.tokens:
                     yield _line({"type": "token", "text": token})
-                yield _line({"type": "done", "usage": reply.usage})  # the answer's token counts
+                yield _line({"type": "done", "usage": reply.usage, **({"lc": reply.lc} if reply.lc else {})})  # + LangChain trace
             except Exception:
                 logger.exception("chat request failed")
                 yield _line({"type": "error", "message": "Something went wrong. Is Ollama running?"})

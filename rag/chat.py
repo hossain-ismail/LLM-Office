@@ -41,6 +41,7 @@ class Reply:
     tokens: Iterator[str]  # the answer, streamed; the turn is saved to the session once it is fully consumed
     tool_calls: list[llm.ToolCall] = field(default_factory=list)
     usage: dict = field(default_factory=dict)  # the answer's token counts, filled when tokens is consumed
+    lc: dict | None = None  # LangChain engine only: what LangChain did for the answer, filled with usage
 
 
 class ChatEngine:
@@ -53,6 +54,12 @@ class ChatEngine:
         self.retriever = retriever
         self._chat = chat_fn
         self._stream = stream_fn
+
+    name = "classic"
+
+    @staticmethod
+    def new_session() -> ChatSession:
+        return ChatSession()
 
     def rewrite(self, session: ChatSession, question: str, usage: dict | None = None) -> str:
         """Turn a follow-up ("Does it have SSO?") into a standalone question for retrieval.

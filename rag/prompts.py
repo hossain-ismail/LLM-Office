@@ -169,16 +169,21 @@ def format_documents(results: list[SearchResult]) -> str:
     return "<documents>\n" + "\n\n".join(blocks) + "\n</documents>"
 
 
+def build_question_block(question: str, search_query: str | None = None) -> str:
+    """The user's own words come first. If the follow-up was rewritten, the standalone version is
+    added too: a small model given only "And what about sick leave?" can lose the earlier topic."""
+    block = f"Question: {question}"
+    if search_query and search_query != question:
+        block += f"\n(In this conversation, that means: {search_query})"
+    if wants_bangla(question):
+        block += f"\n\n{BANGLA_INSTRUCTION}"  # last, where a small model pays most attention
+    return block
+
+
 def build_answer_messages(
     history: list[dict], question: str, results: list[SearchResult], search_query: str | None = None
 ) -> list[dict]:
-    """The user's own words come first. If the follow-up was rewritten, the standalone version is
-    added too: a small model given only "And what about sick leave?" can lose the earlier topic."""
-    question_block = f"Question: {question}"
-    if search_query and search_query != question:
-        question_block += f"\n(In this conversation, that means: {search_query})"
-    if wants_bangla(question):
-        question_block += f"\n\n{BANGLA_INSTRUCTION}"  # last, where a small model pays most attention
+    question_block = build_question_block(question, search_query)
     return [
         {"role": "system", "content": SYSTEM_PROMPT},
         *history,
@@ -186,13 +191,20 @@ def build_answer_messages(
     ]
 
 
-def build_rewrite_messages(history: list[dict], question: str) -> list[dict]:
+def format_transcript(history: list[dict]) -> str:
+    """The conversation as "User: ... / Assistant: ..." lines for the rewrite prompt."""
     lines = []
     for message in history:
         speaker = "User" if message["role"] == "user" else "Assistant"
         lines.append(f"{speaker}: {message['content'][:REWRITE_ANSWER_CHARS]}")
-    transcript = "\n".join(lines)
+    return "\n".join(lines)
+
+
+REWRITE_USER_TEMPLATE = "Conversation:\n{transcript}\nLast message: {question}\nRewritten:"
+
+
+def build_rewrite_messages(history: list[dict], question: str) -> list[dict]:
     return [
         {"role": "system", "content": REWRITE_PROMPT},
-        {"role": "user", "content": f"Conversation:\n{transcript}\nLast message: {question}\nRewritten:"},
+        {"role": "user", "content": REWRITE_USER_TEMPLATE.format(transcript=format_transcript(history), question=question)},
     ]

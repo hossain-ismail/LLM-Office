@@ -1,5 +1,9 @@
 # LLM + embeddings: thin client for the local Ollama server
 ollama==0.6.3
+# LangChain: models, prompts, retrievers, tools, memory (the default engine on this branch)
+langchain-core==1.8.4
+langchain-ollama==1.1.0
+langchain-classic==1.0.8
 # Vector database, used in embedded/local mode (no server, no Docker)
 qdrant-client==1.20.0
 # Lexical (keyword) search
