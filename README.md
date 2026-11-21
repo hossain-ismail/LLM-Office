@@ -148,15 +148,18 @@ two can be compared, and the web UI shows **how LangChain does each step** next 
 Code: `rag/lc_parts.py` (the components) and `rag/lc_engine.py` (the pipeline). `rag/chat.py` and `rag/retrieval.py`
 are unchanged apart from sharing prompt text.
 
-**In the web UI** (a "LangChain" badge appears next to the title), the right panel has two tabs:
+**In the web UI** (a "LangChain" badge appears next to the title), the right panel shows two views side by side,
+fed by the same events, so you can watch both at once:
 
-- **LangChain view** (default): an assembly line of small machines, in three lines (understand the question, find the
+- **Pipeline view** (left): the original flow chart.
+- **LangChain view** (right): an assembly line of small machines, in three lines (understand the question, find the
   facts, write the answer). Each machine has a plain name ("Prompt form", "The LLM", "Text cutter", "Search by
   meaning", "List merger"...), a one-line job, and its real output from your question. The bar above each line shows the
   chain, such as `prompt | llm | parser`, lighting up as it runs; the line between machines is the `|` conveyor belt.
   Press ⓘ on a machine for the LangChain class and its code. "For developers" at the bottom lists every run LangChain's
   callback handler reported, with real milliseconds and token counts.
-- **Pipeline view**: the original flow chart, unchanged.
+
+On a narrow screen the panel opens over the chat with the two views stacked.
 
 Notes:
 

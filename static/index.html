@@ -180,12 +180,16 @@
   .lc-only { display: none; }
   body.lc-on .lc-only { display: block; }
   #view-lc { display: none; }
-  body.lc-on.view-lc #view-lc { display: block; }
-  body.lc-on.view-lc #view-pipeline { display: none; }
-  .tabs { display: none; gap: 6px; margin: 0 0 10px; }
-  body.lc-on .tabs { display: flex; }
-  .tabs button { flex: 1; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); cursor: pointer; font-size: 12.5px; }
-  .tabs button.on { border-color: var(--lc); background: var(--lc-soft); color: var(--lc); font-weight: 600; }
+  body.lc-on #view-lc { display: block; }
+  /* With LangChain the panel is wide: the pipeline and the LangChain view run side by side, fed by the same events. */
+  .flow-cols { display: block; }
+  body.lc-on .flow { width: min(940px, 64vw); }
+  body.lc-on .flow-cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  body.lc-on #view-pipeline { order: 1; }  /* the original flow chart on the left, LangChain beside it */
+  body.lc-on #view-lc { order: 2; }
+  .col-title { display: none; margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+  body.lc-on .col-title { display: block; }
+  body.lc-on #view-lc .col-title { color: var(--lc); }
   .lcv-intro { margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--lc-soft); border: 1px solid var(--lc); font-size: 12.5px; line-height: 1.55; }
   .lcv-intro b { color: var(--lc); }
   .lcv-intro .belt-demo { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--panel); border: 1px solid var(--lc); font: 600 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--lc); }
@@ -268,7 +272,12 @@
   @media (max-width: 1180px) {
     #toggle-flow, #close-flow { display: inline-block; }
     .flow { display: none; position: fixed; top: 0; right: 0; bottom: 0; width: min(420px, 100vw); z-index: 6; box-shadow: -8px 0 24px rgb(0 0 0 / .18); }
+    body.lc-on .flow { width: min(940px, 100vw); }
     body.flow-open .flow { display: block; }
+  }
+  @media (max-width: 800px) {
+    body.lc-on .flow-cols { display: block; }  /* too narrow for two columns: stacked, both still visible */
+    body.lc-on #view-lc { margin-bottom: 18px; }
   }
 
   @media (max-width: 860px) {
@@ -302,12 +311,9 @@
     </div>
     <p class="flow-total" id="flow-total">Ask a question to watch it travel through the system.</p>
     <p class="flow-session" id="flow-session"></p>
-    <div class="tabs" id="flow-tabs">
-      <button type="button" data-view="lc" class="on">LangChain view</button>
-      <button type="button" data-view="pipeline">Pipeline view</button>
-    </div>
-
+    <div class="flow-cols">
     <div id="view-lc">
+      <h3 class="col-title">LangChain view</h3>
       <div class="lcv-intro">
         <b>LangChain is an assembly line.</b> Each machine does one small job and hands its result to the next.
         The pipe <span class="belt-demo">|</span> is the conveyor belt between machines.
@@ -322,10 +328,12 @@
     </div>
 
     <div id="view-pipeline">
+    <h3 class="col-title">Pipeline view</h3>
     <div class="legend"><span>waiting</span><span class="l-run">running</span><span class="l-done">done</span><span class="l-skip">skipped</span></div>
     <label class="learn-toggle"><input type="checkbox" id="learn-all"> Explain every step (or press ⓘ on one)</label>
     <div class="timing" id="flow-timing"></div>
     <div id="flow-chart"></div>
+    </div>
     </div>
   </aside>
 </div>
@@ -1175,15 +1183,11 @@
     fetch("/api/engine").then((r) => r.ok ? r.json() : null).then((info) => {
       if (!info || info.engine !== "langchain") return;
       lcEngine = true;
-      document.body.classList.add("lc-on", "view-lc");
+      document.body.classList.add("lc-on");
       const v = info.versions || {};
       $("lc-pill").textContent = `🦜 LangChain ${v["langchain-core"] || ""}`.trim();
       $("lc-pill").title = Object.entries(v).map(([name, version]) => `${name} ${version}`).join("\n");
     }).catch(() => {});
-    document.querySelectorAll("#flow-tabs button").forEach((button) => button.addEventListener("click", () => {
-      document.body.classList.toggle("view-lc", button.dataset.view === "lc");
-      document.querySelectorAll("#flow-tabs button").forEach((b) => b.classList.toggle("on", b === button));
-    }));
   }
 </script>
 </body>
