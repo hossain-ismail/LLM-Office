@@ -1,0 +1,430 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How LangChain works - animated</title>
+<style>
+:root{
+  --bg:#f6f7fb; --card:#fff; --ink:#1b1f2a; --mute:#6b7280; --line:#e3e6ee;
+  --lc:#16a34a; --llm:#7c3aed; --embed:#0891b2; --db:#d97706; --rerank:#db2777; --tool:#2563eb;
+  --accent:#4f46e5; --code:#f3f4f8; --glow:rgba(79,70,229,.25);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme=light]){--bg:#0f1117;--card:#181b24;--ink:#e8eaf0;--mute:#9aa3b2;--line:#2a2f3c;--code:#10131a;--glow:rgba(129,140,248,.35);--accent:#818cf8}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 16px 60px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.bar input[type=text]{flex:1 1 320px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);font-size:15px}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 12px;border-radius:10px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button:disabled{opacity:.45;cursor:not-allowed}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{font-size:13px;padding:5px 10px;border-radius:999px;background:var(--bg)}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:10px;font-size:13px;color:var(--mute)}
+.ctl select{padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+.badge{display:inline-block;padding:1px 9px;border-radius:999px;color:#fff;font-size:12px;font-weight:600;white-space:nowrap}
+.b-lc{background:var(--lc)}.b-llm{background:var(--llm)}.b-embed{background:var(--embed)}.b-db{background:var(--db)}.b-rerank{background:var(--rerank)}
+.grid{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:14px;margin-top:14px;align-items:start}
+@media(max-width:940px){.grid{grid-template-columns:1fr}}
+svg{width:100%;height:auto;display:block}
+.spoke{stroke:var(--line);stroke-width:2;stroke-dasharray:5 5}
+.spoke.on{stroke:var(--accent);stroke-dasharray:none;stroke-width:3}
+.node circle{fill:var(--card);stroke:var(--line);stroke-width:2.5;transition:all .25s}
+.node text.e{font-size:26px;text-anchor:middle;dominant-baseline:central}
+.node text.l{font-size:12px;text-anchor:middle;fill:var(--mute)}
+.node.on circle{stroke:var(--accent);stroke-width:4;filter:drop-shadow(0 0 10px var(--glow))}
+.node.on text.l{fill:var(--ink);font-weight:700}
+.hub circle{fill:var(--lc);stroke:none;transition:all .25s}
+.hub.pulse circle{filter:drop-shadow(0 0 16px var(--lc));transform-box:fill-box;transform-origin:center;animation:pulse .6s ease-in-out infinite alternate}
+@keyframes pulse{to{transform:scale(1.08)}}
+.hub text.e{font-size:34px;text-anchor:middle;dominant-baseline:central}
+.hub text.l{font-size:13px;font-weight:700;fill:#fff;text-anchor:middle}
+.pk text{font-size:12px;font-weight:700;text-anchor:middle;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:5px;stroke-linejoin:round}
+.pk circle{fill:var(--accent)}
+.now h3{margin:0 0 6px;font-size:16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.now p{margin:6px 0}
+pre{background:var(--code);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow:auto;font:12.5px/1.45 Menlo,Consolas,monospace;margin:8px 0;white-space:pre-wrap}
+.out{border-left:4px solid var(--accent);background:var(--code);border-radius:6px;padding:8px 12px;margin-top:8px;font-size:14px}
+.out ol,.out ul{margin:4px 0;padding-left:20px}
+.mute{color:var(--mute)}
+.small{font-size:13px}
+ol.steps{list-style:none;margin:0;padding:0}
+ol.steps li{display:flex;gap:8px;align-items:baseline;padding:4px 8px;border-radius:8px;font-size:13.5px;color:var(--mute)}
+ol.steps li .n{width:22px;text-align:right;flex:none}
+ol.steps li.active{background:var(--glow);color:var(--ink);font-weight:700}
+ol.steps li.done{color:var(--ink)}
+ol.steps li.done::after{content:"\2713";color:var(--lc);margin-left:auto}
+ol.steps li.skip{text-decoration:line-through;opacity:.55}
+ol.steps li.skip .why{text-decoration:none;display:inline-block;font-style:italic}
+.tl{list-style:none;margin:0;padding:0;max-height:340px;overflow-y:auto}
+.tl li{display:flex;gap:8px;align-items:baseline;padding:4px 0;font-size:13.5px;border-bottom:1px dashed var(--line);animation:in .3s}
+@keyframes in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+.tl .num{width:22px;color:var(--mute);text-align:right;flex:none}
+.tl .ms{margin-left:auto;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.split{display:flex;height:22px;border-radius:7px;overflow:hidden;margin-top:10px;background:var(--code)}
+.split div{transition:width .5s;min-width:0}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:6px;font-size:12.5px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px}
+.answer{min-height:56px;font-size:15.5px}
+.answer .q{color:var(--mute);font-size:13px;margin-bottom:6px}
+.caret{display:inline-block;width:8px;height:16px;background:var(--accent);vertical-align:-2px;animation:blink .8s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
+.parts{display:flex;height:26px;border-radius:7px;overflow:hidden;margin:8px 0;font-size:11px;color:#fff}
+.parts div{display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap}
+h2{font-size:15px;margin:0 0 8px}
+.note{font-size:12.5px;color:var(--mute);margin-top:16px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>🦜 How LangChain works, step by step</h1>
+  <p class="sub">Type any question (or pick one) and watch what happens. <b>LangChain is the manager in the middle</b>: it always works first and calls the other workers only when it needs them.</p>
+
+  <div class="card">
+    <div class="bar">
+      <input id="q" type="text" placeholder="Ask the office assistant anything..." autocomplete="off">
+      <button id="ask" class="primary">Ask</button>
+      <button id="pause" disabled>Pause</button>
+      <button id="next" disabled>Next step ▸</button>
+    </div>
+    <div class="chips" id="chips"></div>
+    <div class="ctl">
+      <label>Speed <select id="speed"><option value=".6">Slow</option><option value="1" selected>Normal</option><option value="2">Fast</option><option value="6">Very fast</option></select></label>
+      <label><input type="checkbox" id="manual"> Step by step (click "Next step")</label>
+      <span>|</span>
+      <span>💾 Memory: <b id="mem">0</b> earlier turn(s)</span>
+      <button id="clear" class="small">Clear memory</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div>
+      <div class="card"><svg id="svg" viewBox="0 0 520 450" role="img" aria-label="LangChain in the middle, connected to the workers"></svg></div>
+      <div class="card now" id="now" style="margin-top:14px">
+        <h3>Ready</h3>
+        <p class="mute">Pick a question above. First try <b>"hi"</b>, then a real question, then <b>"What about sick leave?"</b> (a follow-up that needs memory).</p>
+      </div>
+    </div>
+    <div>
+      <div class="card"><h2>Answer</h2><div class="answer" id="answer"><span class="mute">The answer will appear here.</span></div></div>
+      <div class="card" style="margin-top:14px">
+        <h2>Who works when</h2>
+        <ol class="tl" id="tl"><li class="mute">Nothing yet.</li></ol>
+        <div class="split" id="split"></div><div class="legend" id="legend"></div>
+      </div>
+      <div class="card" style="margin-top:14px"><h2>Steps for this question</h2><ol class="steps" id="steps"></ol></div>
+    </div>
+  </div>
+  <p class="note">This is a teaching simulation with a tiny sample knowledge base. It follows the same order and the same rules as the real chatbot (small talk skips everything, the rewrite step needs memory, the calculator is asked only when the question has a number). Times are typical numbers measured on a MacBook M2 with local models; nothing is sent anywhere.</p>
+</div>
+
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const NS="http://www.w3.org/2000/svg";
+const DEMO=new URLSearchParams(location.search).has("demo");  // test mode: timers instead of animation frames
+const frame=f=>DEMO?setTimeout(()=>f(performance.now()),16):requestAnimationFrame(f);
+
+/* ---------- who can work ---------- */
+const ACTORS={
+  lc:{name:"LangChain",color:"var(--lc)",cls:"b-lc",emoji:"🦜"},
+  llm:{name:"LLM",color:"var(--llm)",cls:"b-llm",emoji:"🧠"},
+  embed:{name:"Embedding model",color:"var(--embed)",cls:"b-embed",emoji:"🔢"},
+  db:{name:"Qdrant",color:"var(--db)",cls:"b-db",emoji:"🗄️"},
+  rerank:{name:"Reranker",color:"var(--rerank)",cls:"b-rerank",emoji:"⚖️"}
+};
+const badge=a=>`<span class="badge ${ACTORS[a].cls}">${ACTORS[a].emoji} ${ACTORS[a].name}</span>`;
+const NODES={
+  llm:{e:"🧠",l:"LLM (qwen)"},embed:{e:"🔢",l:"Embedding"},qdrant:{e:"🗄️",l:"Qdrant"},
+  bm25:{e:"🔎",l:"Keyword search"},rerank:{e:"⚖️",l:"Reranker"},tool:{e:"🧮",l:"Calculator"},memory:{e:"💾",l:"Memory"}
+};
+
+/* ---------- sample knowledge base ---------- */
+const KB=[
+ {id:1,title:"Leave policy 2025",sup:false,c:["leave","annual","days"],text:"Employees get 20 days of paid annual leave per year. Leave is approved by the line manager."},
+ {id:2,title:"Sick leave",sup:false,c:["sick","leave","certificate"],text:"Sick leave is 10 days per year. A medical certificate is needed for more than 2 days."},
+ {id:3,title:"Expense approval",sup:false,c:["expense","approval","bdt","claim"],text:"Expense claims up to BDT 10,000 are approved by the manager, up to BDT 50,000 by the director, and above that by the CEO."},
+ {id:4,title:"Working hours",sup:false,c:["hours","office","friday","time"],text:"Office hours are 9:00 to 18:00, Sunday to Thursday. Friday and Saturday are weekly holidays."},
+ {id:5,title:"Leave policy 2023 (old)",sup:true,c:["leave","annual","days"],text:"Annual leave was 15 days per year. This was replaced by the 2025 policy."},
+ {id:6,title:"Error ND-1042",sup:false,c:["error","nd-1042","payment","gateway"],text:"Error ND-1042 means the payment gateway timed out. Retry after 5 minutes or contact support."},
+ {id:7,title:"Remote work",sup:false,c:["remote","home","work"],text:"Employees may work from home 2 days per week with manager approval."}
+];
+KB.forEach(k=>{k.t=new Set([...tok(k.text),...k.c])});
+const STOP=new Set("a an the is are of to do i me my we our you your what how who does it for in on and or about can get per much many am be".split(" "));
+const SYN={vacation:"leave",off:"leave",holiday:"leave",ill:"sick",illness:"sick",doctor:"sick",cost:"expense",reimburse:"expense",reimbursement:"expense",claim:"expense",approve:"approval",approves:"approval",approved:"approval",wfh:"remote",home:"remote",timing:"hours",open:"hours",schedule:"hours",gateway:"payment"};
+function tok(s){return (String(s).toLowerCase().match(/[a-z0-9][a-z0-9\-]*/g)||[])}
+function words(q){return tok(q).filter(w=>!STOP.has(w))}
+const df={};KB.forEach(k=>k.t.forEach(w=>df[w]=(df[w]||0)+1));
+const idf=w=>1+Math.log(KB.length/(df[w]||1));
+const topLine=(r,show)=>r.slice(0,5).map((x,i)=>`<li>${esc(x.k.title)} <span class="mute">${show(x)}</span></li>`).join("");
+
+/* ---------- demo prompts ---------- */
+const PRESETS=[
+ {q:"hi"},
+ {q:"How many annual leave days do I get?"},
+ {q:"What about sick leave?",rewrite:"How many sick leave days do employees get per year?"},
+ {q:"Who approves a BDT 30,000 expense claim?"},
+ {q:"What does error ND-1042 mean?"},
+ {q:"What is the capital of France?"}
+];
+const SMALL=/^\s*(hi|hello|hey|salam|assalamu alaikum|thanks|thank you|bye|good (morning|afternoon|evening))\b/i;
+
+/* ---------- the diagram ---------- */
+const svg=$("#svg");const HUB={x:260,y:225};const POS={};
+(function draw(){
+  const keys=Object.keys(NODES);
+  keys.forEach((k,i)=>{const a=-Math.PI/2+i*2*Math.PI/keys.length;POS[k]={x:HUB.x+205*Math.cos(a),y:HUB.y+165*Math.sin(a)}});
+  let h="";
+  keys.forEach(k=>h+=`<line class="spoke" id="sp-${k}" x1="${HUB.x}" y1="${HUB.y}" x2="${POS[k].x}" y2="${POS[k].y}"/>`);
+  keys.forEach(k=>h+=`<g class="node" id="n-${k}"><circle cx="${POS[k].x}" cy="${POS[k].y}" r="35"/><text class="e" x="${POS[k].x}" y="${POS[k].y}">${NODES[k].e}</text><text class="l" x="${POS[k].x}" y="${POS[k].y+52}">${NODES[k].l}</text></g>`);
+  h+=`<g class="hub" id="hub"><circle cx="${HUB.x}" cy="${HUB.y}" r="56"/><text class="e" x="${HUB.x}" y="${HUB.y-8}">🦜</text><text class="l" x="${HUB.x}" y="${HUB.y+28}">LangChain</text></g>`;
+  svg.innerHTML=h;
+})();
+const light=(k,on)=>{const n=$("#n-"+k),s=$("#sp-"+k);n&&n.classList.toggle("on",on);s&&s.classList.toggle("on",on)};
+function fly(a,b,label){
+  return new Promise(res=>{
+    const g=document.createElementNS(NS,"g");g.setAttribute("class","pk");
+    g.innerHTML=`<circle r="9"/><text y="-16">${esc(label)}</text>`;svg.appendChild(g);
+    const t0=performance.now(),d=750/speed;
+    (function f(t){const k=Math.min(1,(t-t0)/d),e=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
+      g.setAttribute("transform",`translate(${a.x+(b.x-a.x)*e},${a.y+(b.y-a.y)*e})`);
+      if(k<1)frame(f);else{g.remove();res()}})(t0);
+  });
+}
+
+/* ---------- the steps (same order as rag/lc_engine.py) ---------- */
+const STEPS=[
+ {id:"receive",name:"Receive the question and load memory",
+  plain:"LangChain gets your question first. It opens the chat memory (an <code>InMemoryChatMessageHistory</code>) to see what was said before.",
+  code:"session.history = InMemoryChatMessageHistory()\n# keeps the last 6 question + answer pairs",
+  acts:c=>[{a:"lc",node:"memory",text:`loads the chat memory (${c.hist.length} earlier turn${c.hist.length==1?"":"s"})`,ms:2,send:"open memory",back:`${c.hist.length} turns`}],
+  out:c=>`Question received: <b>${esc(c.q)}</b><br>Memory holds <b>${c.hist.length}</b> earlier turn(s).`},
+ {id:"smalltalk",name:"Small talk check",
+  plain:"A greeting like \"hi\" never needs a search or an AI model. Plain Python spots it and sends a fixed friendly reply. <b>No LLM is used.</b>",
+  code:"if (reply := small_talk_reply(question)) is not None:\n    return reply   # no search, no LLM",
+  acts:c=>c.small?[{a:"lc",text:"spots a greeting and picks a fixed reply (no model)",ms:1},{a:"lc",text:"sends the fixed reply straight to the browser",ms:1,typing:true}]
+                 :[{a:"lc",text:"checks for a greeting: none found",ms:1}],
+  out:c=>c.small?`It is small talk, so we <b>skip every step</b> and answer right away.`:`Not small talk, so the search continues.`},
+ {id:"rewrite",name:"Rewrite a follow-up into a full question",
+  plain:"\"What about sick leave?\" means nothing alone. LangChain fills a <b>prompt form</b> with the chat so far, the LLM rewrites it into a full question, and the <b>parser</b> keeps only the text. The very first question skips this step, so no LLM call is wasted.",
+  code:"rewrite = prompt | llm | StrOutputParser()   # the | passes each result on\nrewrite.invoke({\"transcript\": ..., \"question\": ...})",
+  skip:c=>c.hist.length?null:"first question: no memory, nothing to rewrite",
+  acts:c=>[{a:"lc",text:"fills the rewrite prompt form with the chat so far",ms:1},
+           {a:"llm",node:"llm",text:"rewrites the follow-up into a full question",ms:2500,send:"form",back:"full question"},
+           {a:"lc",text:"output parser keeps only the text",ms:1}],
+  run:c=>{c.sq=c.rewrite||`${c.q.replace(/\?$/,"")}? (follow-up to: "${c.hist[c.hist.length-1].q}")`},
+  out:c=>`Before: <b>${esc(c.q)}</b><br>After: <b>${esc(c.sq)}</b>`},
+ {id:"embed",name:"Turn the question into numbers",
+  plain:"Computers compare numbers, not meanings. The <b>embedding model</b> turns the question into 1024 numbers. Similar meanings get similar numbers.",
+  code:"embeddings = OllamaEmbeddings(model=\"bge-m3\")\nvector = embeddings.embed_query(question)",
+  acts:c=>[{a:"embed",node:"embed",text:"turns the question into 1024 numbers",ms:2400,send:"question",back:"1024 numbers"}],
+  run:c=>{c.vec=Array.from({length:5},(_,i)=>(Math.sin(hash(c.sq)+i*1.7)*.5).toFixed(3))},
+  out:c=>`First 5 of 1024 numbers: <b>[${c.vec.join(", ")}, ...]</b>`},
+ {id:"vector",name:"Search by meaning (Qdrant)",
+  plain:"The vector database finds the chunks whose numbers are closest to the question's numbers. It can match <i>vacation</i> to <i>leave</i> because the meaning is close.",
+  code:"class QdrantChunkRetriever(BaseRetriever):\n    def _get_relevant_documents(self, query, *, run_manager):\n        vector = self.embeddings.embed_query(query)\n        hits = qdrant.query_points(..., query=vector)",
+  acts:c=>[{a:"db",node:"qdrant",text:"finds the chunks with the nearest numbers",ms:6,send:"numbers",back:"5 chunks"}],
+  run:c=>{c.vr=vectorSearch(c.sq)},
+  out:c=>c.vr.length?`<ol>${topLine(c.vr,x=>x.s.toFixed(2))}</ol>`:`No close chunks.`},
+ {id:"bm25",name:"Search by words (keywords)",
+  plain:"A classic keyword search (BM25) counts how many of the question's words appear in each chunk. Rare words count more. It is great for exact things like <b>ND-1042</b> or <b>BDT 30,000</b>.",
+  code:"class BM25ChunkRetriever(BaseRetriever):\n    def _get_relevant_documents(self, query, *, run_manager):\n        scores = self.bm25.get_scores(tokenize(query))\n        return [Document(...) for the best chunks]",
+  acts:c=>[{a:"lc",node:"bm25",text:"keyword retriever counts matching words",ms:3,send:"words",back:"matches"}],
+  run:c=>{c.br=bm25(c.sq)},
+  out:c=>c.br.length?`<ol>${topLine(c.br,x=>x.s.toFixed(1))}</ol>`:`No chunk shares a word with the question.`},
+ {id:"rrf",name:"Merge both lists",
+  plain:"Now there are two ranked lists. <code>EnsembleRetriever</code> merges them with <b>Reciprocal Rank Fusion</b>: a chunk earns <code>1 / (60 + rank)</code> points from each list it appears in. Near the top of both lists wins.",
+  code:"ensemble = EnsembleRetriever(retrievers=[vector, bm25], weights=[1, 1], c=60)\nfused = ensemble.weighted_reciprocal_rank([vector_docs, bm25_docs])",
+  acts:c=>[{a:"lc",text:"EnsembleRetriever merges the two lists (RRF)",ms:1}],
+  run:c=>{c.fr=rrf(c.vr,c.br)},
+  out:c=>`<ol>${topLine(c.fr,x=>x.s.toFixed(4)+(x.both?" · in both lists":""))}</ol>`},
+ {id:"rerank",name:"Pick the best 5 (reranker)",
+  plain:"A careful <b>cross-encoder</b> model reads the question <i>together with</i> each chunk and gives a precise score. It is slower, so it only judges the merged candidates. The best 5 survive.",
+  code:"class CrossEncoderReranker(BaseDocumentCompressor):\n    def compress_documents(self, documents, query, callbacks=None):\n        scores = cross_encoder.score(query, [d.page_content ...])\n        return the top 5 by score",
+  acts:c=>[{a:"rerank",node:"rerank",text:"reads question + each chunk, scores them",ms:2100,send:"pairs",back:"top 5"}],
+  run:c=>{c.rr=rerank(c.fr,c.vr,c.br)},
+  out:c=>`<ol>${topLine(c.rr,x=>"score "+x.s.toFixed(2))}</ol>`},
+ {id:"current",name:"Current documents first",
+  plain:"If an old (superseded) policy is among the results, it is moved <b>behind</b> the current one so the bot does not quote outdated rules.",
+  code:"prefer_current = RunnableLambda(\n    lambda docs: sorted(docs, key=lambda d: d.metadata[\"superseded\"]))",
+  acts:c=>[{a:"lc",text:"prefer_current moves old documents down",ms:1}],
+  run:c=>{c.moved=c.rr.filter(x=>x.k.sup).length;c.cur=[...c.rr].sort((a,b)=>a.k.sup-b.k.sup)},
+  out:c=>c.moved?`Moved <b>${c.moved}</b> old document(s) down. Best chunk is now <b>${esc(c.cur[0].k.title)}</b>.`:`No old documents here. Order unchanged.`},
+ {id:"tool",name:"Does the model need the calculator?",
+  plain:"Only when the question contains a number, LangChain shows the LLM the calculator's description. The LLM may <b>ask</b> to use it (it never runs anything itself). Then <b>LangChain runs the Python function</b> and wraps the result in a <code>ToolMessage</code>.",
+  code:"@tool(\"calculate_expense_approval\")\ndef expense_approval_tool(amount): ...\nai = llm.bind_tools([expense_approval_tool]).invoke(question)\nresult = expense_approval_tool.invoke(ai.tool_calls[0])",
+  skip:c=>/\d/.test(c.sq)?null:"no number in the question",
+  acts:c=>c.tool?[{a:"lc",text:"fills the routing prompt with the tool description",ms:1},
+                  {a:"llm",node:"llm",text:"asks to call the calculator (does not run it)",ms:1500,send:"question + tool",back:"call it"},
+                  {a:"lc",node:"tool",text:"runs the Python function, wraps a ToolMessage",ms:1,send:"amount",back:"result"}]
+                :[{a:"lc",text:"fills the routing prompt with the tool description",ms:1},
+                  {a:"llm",node:"llm",text:"starts with plain text: no tool needed (stopped early)",ms:400,send:"question + tool",back:"no tool"}],
+  run:c=>{c.tool=toolFor(c.sq)},
+  out:c=>c.tool?`LLM asked for <code>calculate_expense_approval(amount=${c.tool.amount.toLocaleString()})</code><br>Python returned: <b>${esc(c.tool.role)}</b>`:`The LLM answered with text, so the tool is not needed (the number was not an expense).`},
+ {id:"prompt",name:"Fill the big prompt",
+  plain:"LangChain now assembles everything the LLM will read, in one <code>ChatPromptTemplate</code>: the <b>rules</b>, the <b>memory</b>, the 5 <b>documents</b>, your <b>question</b>, and the <b>tool result</b> when there is one. Each piece goes in its own slot.",
+  code:"prompt = ChatPromptTemplate.from_messages([\n    SystemMessage(SYSTEM_PROMPT),\n    MessagesPlaceholder(\"history\"),\n    (\"human\", \"{documents}\\n\\n{reminder}\\n\\n{question_block}\"),\n    MessagesPlaceholder(\"tool_messages\", optional=True),\n])",
+  acts:c=>[{a:"lc",text:"fills the big prompt form (rules + memory + documents + question)",ms:1}],
+  run:c=>{c.parts=[["Rules",310,"#7c3aed"],["Memory",c.hist.length*60,"#0891b2"],["Documents",c.cur.length*70,"#d97706"],["Question",25,"#16a34a"],["Tool",c.tool?40:0,"#2563eb"]].filter(p=>p[1])},
+  out:c=>{const t=c.parts.reduce((s,p)=>s+p[1],0);return `The LLM will read about <b>~${t} tokens</b>:<div class="parts">${c.parts.map(p=>`<div style="width:${p[1]/t*100}%;background:${p[2]}" title="${p[0]}">${p[1]/t>.09?p[0]:""}</div>`).join("")}</div><span class="small mute">${c.parts.map(p=>`${p[0]} ${p[1]}`).join(" · ")}</span>`}},
+ {id:"generate",name:"The LLM writes the answer",
+  plain:"Only now does the LLM do its main job. LangChain sends the prompt through <code>prompt | llm | parser</code> and <b>streams</b> the answer: each small piece goes to your screen the moment it exists.",
+  code:"answer = prompt | llm | StrOutputParser()\nfor piece in answer.stream(variables):   # one piece at a time\n    send(piece)",
+  acts:c=>[{a:"llm",node:"llm",text:"reads the prompt and writes the answer",ms:11800,send:"big prompt",back:"",typing:true},
+           {a:"lc",text:"streams each piece to the browser",ms:2}],
+  out:c=>`The answer was streamed word by word.`},
+ {id:"done",name:"Save to memory",
+  plain:"When the answer is complete, LangChain stores your question and the answer in memory. That is how the next question can say \"what about...\" and still make sense.",
+  code:"history.add_user_message(question)\nhistory.add_ai_message(answer)",
+  acts:c=>[{a:"lc",node:"memory",text:"saves the question and the answer to memory",ms:1,send:"Q + A",back:"saved"}],
+  out:c=>`Memory now holds <b>${c.hist.length+1}</b> turn(s).`}
+];
+
+/* ---------- toy search engines (for the demo only) ---------- */
+function hash(s){let h=7;for(const ch of s)h=(h*31+ch.charCodeAt(0))%9973;return h}
+function concepts(q){const s=new Set();words(q).forEach(w=>{s.add(w);if(SYN[w])s.add(SYN[w])});return s}
+function vectorSearch(q){
+  const cs=concepts(q);
+  return KB.map(k=>{let m=0;cs.forEach(w=>{if(k.t.has(w))m++});return{k,s:Math.min(.97,(m/Math.max(1,cs.size))*.85+(hash(q+k.id)%100)/2500)}})
+    .sort((a,b)=>b.s-a.s).slice(0,5);
+}
+function bm25(q){
+  const ws=words(q);
+  return KB.map(k=>({k,s:ws.reduce((s,w)=>s+(k.t.has(w)?idf(w):0),0)})).filter(x=>x.s>0).sort((a,b)=>b.s-a.s).slice(0,5);
+}
+function rrf(v,b){
+  const m=new Map();
+  [v,b].forEach(list=>list.forEach((x,i)=>{const e=m.get(x.k.id)||{k:x.k,s:0,n:0};e.s+=1/(60+i+1);e.n++;m.set(x.k.id,e)}));
+  return [...m.values()].map(e=>({k:e.k,s:e.s,both:e.n>1})).sort((a,b)=>b.s-a.s);
+}
+function rerank(f,v,b){
+  const vm=Math.max(...v.map(x=>x.s),.01),bmx=Math.max(...b.map(x=>x.s),.01);
+  return f.map(x=>{const vs=(v.find(y=>y.k.id==x.k.id)||{s:0}).s/vm,bs=(b.find(y=>y.k.id==x.k.id)||{s:0}).s/bmx;
+    return{k:x.k,s:Math.min(.99,.5*vs*(v[0].s>.2?1:.3)+.45*bs+(x.both?.08:0))}}).sort((a,b)=>b.s-a.s).slice(0,5);
+}
+function toolFor(q){
+  if(!/expense|claim|approv|bdt|taka|cost|reimburs/i.test(q))return null;
+  const m=q.replace(/,/g,"").match(/(\d+(\.\d+)?)/);if(!m)return null;const amount=+m[1];
+  return{amount,role:amount<=10000?"the manager":amount<=50000?"the director":"the CEO"};
+}
+function compose(c){
+  if(c.small)return"Hello! I'm the Nodi Tech office assistant. Ask me about leave, expenses, office hours or error codes.";
+  if(c.tool)return`A claim of BDT ${c.tool.amount.toLocaleString()} must be approved by ${c.tool.role}. (Calculated by the expense tool.) Source: Expense approval.`;
+  const top=c.cur[0];
+  if(!top||top.s<.3)return"I could not find that in the company documents, so I don't want to guess. Please ask HR or your manager.";
+  return`${top.k.text} (Source: ${top.k.title})`;
+}
+
+/* ---------- the runner ---------- */
+let speed=1,paused=false,manual=false,running=false,runId=0,nextResolve=null,hist=[];
+const ABORT={};
+const fmt=ms=>ms>=1000?(ms/1000).toFixed(1)+" s":(ms<10?ms.toFixed(0):Math.round(ms))+" ms";
+function mk(my){
+  const alive=()=>{if(my!==runId)throw ABORT};
+  return{
+    alive,
+    async sleep(ms){await new Promise(r=>setTimeout(r,ms/speed));alive()},
+    async gate(){while(paused){await new Promise(r=>setTimeout(r,80));alive()}},
+    async boundary(){await this.gate();if(manual){$("#next").disabled=false;await new Promise(r=>nextResolve=r);$("#next").disabled=true;alive()}}
+  };
+}
+function renderSteps(c,skipped){
+  $("#steps").innerHTML=STEPS.map((s,i)=>`<li id="st-${i}"><span class="n">${i+1}.</span><span>${s.name}<span class="why"></span></span></li>`).join("");
+}
+function setNow(s,i,c,extra){
+  $("#now").innerHTML=`<h3><span class="mute">Step ${i+1} of ${STEPS.length}</span> ${esc(s.name)}</h3><p>${s.plain}</p><pre>${esc(s.code)}</pre><div id="res"></div>${extra||""}`;
+}
+const totals={lc:0,llm:0,embed:0,db:0,rerank:0};
+function addRow(n,act){
+  const li=document.createElement("li");
+  li.innerHTML=`<span class="num">${n}</span>${badge(act.a)}<span>${esc(act.text)}</span><span class="ms">${fmt(act.ms)}</span>`;
+  const ul=$("#tl");if(ul.firstChild&&ul.firstChild.classList&&ul.firstChild.classList.contains("mute"))ul.innerHTML="";
+  ul.appendChild(li);ul.scrollTop=ul.scrollHeight;
+  totals[act.a]+=act.ms;drawSplit();
+}
+function drawSplit(){
+  const t=Object.values(totals).reduce((a,b)=>a+b,0)||1;
+  $("#split").innerHTML=Object.keys(totals).filter(k=>totals[k]>0).map(k=>`<div style="width:${totals[k]/t*100}%;background:${ACTORS[k].color}" title="${ACTORS[k].name}"></div>`).join("");
+  $("#legend").innerHTML=Object.keys(totals).filter(k=>totals[k]>0).map(k=>`<span><i style="background:${ACTORS[k].color}"></i>${ACTORS[k].name} ${fmt(totals[k])} (${totals[k]/t<.005?"<1":Math.round(totals[k]/t*100)}%)</span>`).join("");
+}
+async function typeAnswer(text,H){
+  const box=$("#answer .t");let out="";
+  for(const w of text.split(/(\s+)/)){await H.gate();out+=w;box.textContent=out;await H.sleep(w.trim()?55:0)}
+}
+async function run(question){
+  const my=++runId;const H=mk(my);
+  if(nextResolve){nextResolve();nextResolve=null}
+  running=true;setBusy(true);
+  const preset=PRESETS.find(p=>p.q.toLowerCase()===question.toLowerCase());
+  const c={q:question,sq:question,hist:hist.slice(),small:SMALL.test(question),rewrite:preset&&preset.rewrite};
+  Object.keys(totals).forEach(k=>totals[k]=0);drawSplit();$("#tl").innerHTML="";$("#legend").innerHTML="";
+  $("#answer").innerHTML=`<div class="q">You asked: ${esc(question)}</div><span class="t"></span><span class="caret"></span>`;
+  renderSteps();
+  try{
+    let n=0,stopAfterSmall=false;
+    for(let i=0;i<STEPS.length;i++){
+      const s=STEPS[i],li=$("#st-"+i);
+      if(c.small&&!["receive","smalltalk","done"].includes(s.id)){li.classList.add("skip");li.querySelector(".why").textContent="  - skipped: small talk";continue}
+      const why=s.skip&&s.skip(c);
+      await H.boundary();
+      if(why){li.classList.add("skip");li.querySelector(".why").textContent="  - skipped: "+why;setNow(s,i,c,`<div class="out">Skipped: ${esc(why)}.</div>`);await H.sleep(700);continue}
+      li.classList.add("active");
+      if(s.id==="tool")c.tool=toolFor(c.sq);
+      setNow(s,i,c);
+      for(const act of s.acts(c)){
+        await H.gate();n++;addRow(n,act);
+        const hub=$("#hub");
+        if(act.node){
+          light(act.node,true);hub.classList.add("pulse");
+          await fly(HUB,POS[act.node],act.send||"");H.alive();
+          if(act.typing){const full=compose(c);await typeAnswer(full,H)}
+          else await H.sleep(Math.min(1800,Math.max(450,act.ms/5)));
+          if(act.back)await fly(POS[act.node],HUB,act.back);H.alive();
+          light(act.node,false);hub.classList.remove("pulse");
+        }else{
+          hub.classList.add("pulse");
+          if(act.typing){await typeAnswer(compose(c),H)}else await H.sleep(650);
+          hub.classList.remove("pulse");
+        }
+      }
+      if(s.run)s.run(c);
+      const res=$("#res");if(res)res.innerHTML=`<div class="out">${s.out(c)}</div>`;
+      li.classList.remove("active");li.classList.add("done");
+      await H.sleep(500);
+    }
+    const t=Object.values(totals).reduce((a,b)=>a+b,0);
+    const caret=$("#answer .caret");if(caret)caret.remove();
+    const lcShare=Math.round(totals.lc/t*1000)/10;
+    $("#res").insertAdjacentHTML("afterend",`<div class="out"><b>Finished.</b> LangChain's own work was only ${fmt(totals.lc)} (${lcShare<.5?"under 1":lcShare}% of the total). The models did the slow part; LangChain organised everything.</div>`);
+    hist=[...hist,{q:question,a:compose(c)}].slice(-6);$("#mem").textContent=hist.length;
+  }catch(e){if(e!==ABORT)throw e}
+  finally{if(my===runId){running=false;setBusy(false)}}
+}
+function setBusy(b){
+  $("#ask").disabled=b;$("#pause").disabled=!b;if(!b){$("#next").disabled=true;paused=false;$("#pause").textContent="Pause"}
+}
+
+/* ---------- wiring ---------- */
+$("#chips").innerHTML=PRESETS.map(p=>`<button class="chip" data-q="${esc(p.q)}">${esc(p.q)}</button>`).join("");
+$("#chips").addEventListener("click",e=>{const b=e.target.closest(".chip");if(b&&!running){$("#q").value=b.dataset.q;go()}});
+function go(){const q=$("#q").value.trim();if(q&&!running)run(q)}
+$("#ask").onclick=go;
+$("#q").addEventListener("keydown",e=>{if(e.key==="Enter")go()});
+$("#pause").onclick=()=>{paused=!paused;$("#pause").textContent=paused?"Resume":"Pause"};
+$("#next").onclick=()=>{if(nextResolve){nextResolve();nextResolve=null}};
+$("#speed").onchange=e=>speed=+e.target.value;
+$("#manual").onchange=e=>{manual=e.target.checked;if(!manual&&nextResolve){nextResolve();nextResolve=null}};
+$("#clear").onclick=()=>{hist=[];$("#mem").textContent=0};
+const auto=new URLSearchParams(location.search);
+if(auto.get("demo")){speed=+(auto.get("speed")||6);auto.get("demo").split("|").reduce((p,q)=>p.then(()=>run(q)),Promise.resolve())}
+</script>
+</body>
+</html>
