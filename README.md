@@ -127,6 +127,46 @@ stream word by word through the tunnel (tested). Stop sharing with Ctrl+C in ter
 - Everything still runs on this Mac: it must stay on, with Ollama and the server running. Answers
   are only as fast as the Mac, and when several people ask at once, everyone waits longer.
 
+## LangChain version (branch `langchain-version`)
+
+The same chatbot, with its parts replaced by LangChain's. Both engines are in the code; `RAG_ENGINE` in `.env`
+picks one (`langchain`, the default on this branch, or `classic`). Same questions, same stages, same answers, so the
+two can be compared, and the web UI shows **how LangChain does each step** next to the existing animation.
+
+| Stage | Classic (hand-written) | LangChain |
+|---|---|---|
+| Models | `rag/llm.py` calls Ollama | `ChatOllama`, `OllamaEmbeddings` |
+| Prompts | f-strings in `rag/prompts.py` | `ChatPromptTemplate` + `MessagesPlaceholder` |
+| Rewrite / answer | function calls | LCEL chains: `prompt \| llm \| StrOutputParser()` |
+| Vector and keyword search | `Retriever` methods | two `BaseRetriever` subclasses returning `Document`s |
+| Merging the lists | `reciprocal_rank_fusion()` | `EnsembleRetriever` (RRF) |
+| Reranking, prefer current | methods | a `BaseDocumentCompressor`, and a `RunnableLambda` |
+| Tool | JSON schema + `run_tool` | `@tool` + `bind_tools` + `ToolMessage` |
+| Memory | `deque` of turns | `InMemoryChatMessageHistory` |
+| Seeing what happened | step events written by hand | a `BaseCallbackHandler` that records every run |
+
+Code: `rag/lc_parts.py` (the components) and `rag/lc_engine.py` (the pipeline). `rag/chat.py` and `rag/retrieval.py`
+are unchanged apart from sharing prompt text.
+
+**In the web UI** (a "LangChain" badge appears next to the title):
+
+- Every step gets a green **LangChain** box: the components that did the work (hover for the module and its job), the
+  runs LangChain reported with their real milliseconds and token counts, and the code (open "The code").
+- "How LangChain builds this answer" explains Runnables, the `|` pipe and callbacks in plain words.
+- ⓘ / "Explain every step" adds a LangChain explanation under the existing one.
+- **LangChain run trace** (above the flow chart) lists every run of the question in order, indented where one run
+  happens inside another, like a profiler.
+- "Show the LangChain parts in every step" switches all of it off, leaving the original view.
+
+Notes:
+
+- `OllamaEmbeddings` has no token counts, so the embedding tokens are the question's pieces + `<s>` and `</s>`
+  (bge-m3 uses the same tokenizer as the reranker). Everything else matches the classic engine.
+- `InMemoryChatMessageHistory` prints a deprecation warning: LangChain 1.x now recommends LangGraph checkpointers
+  for memory. It still works, and is the simplest thing to learn from.
+- `scripts/evaluate.py` and the other eval scripts still use the classic engine.
+- Install the extra packages with `pip install -r requirements.txt` (`langchain-core`, `langchain-ollama`, `langchain-classic`).
+
 ## Architecture
 
 ```
