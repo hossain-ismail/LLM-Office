@@ -91,6 +91,42 @@ one process to open the index, so stop the server (Ctrl+C) before running the sc
 `scripts.evaluate` also compares models: `--model` picks the model that answers, `--judge-model`
 the one that grades, and `--rejudge <csv>` grades saved answers again without regenerating them.
 
+## Language and small talk
+
+- **Bangla answers.** The answer language is decided in code (`rag/prompts.py`): a question gets a
+  Bangla answer when it has Bangla letters, asks for Bangla ("in Bangla", "বাংলায়"), or is Bangla in
+  English letters with at least two common words such as *ami, koto, kobe, hoy, chuti*. Only those
+  questions get an extra instruction (answer in Bangla, translate days, dates and numbers exactly,
+  with a day-name list); English questions keep the same prompt.
+- **Small talk.** A message made only of greetings, thanks, "how are you" or goodbye (English, Bangla
+  or Banglish, e.g. *hi, kemon acho, ভালো আছি, ধন্যবাদ, আসসালামু আলাইকুম*) gets a fixed, hand-written
+  reply in the user's language, with no document search and no LLM call. A message that also asks
+  something ("hi, how many leave days?") is answered normally.
+
+## Share it with other devices (Cloudflare Tunnel)
+
+A Cloudflare quick tunnel gives the local server a temporary public `https://` address, with no
+account, domain or router setup. It works on phones, other computers and the Flutter app.
+
+```sh
+brew install cloudflared                                    # once
+.venv/bin/uvicorn rag.api:app --port 8765                   # terminal 1: the chatbot
+cloudflared tunnel --no-autoupdate --url http://127.0.0.1:8765   # terminal 2: prints https://<random>.trycloudflare.com
+caffeinate -dimsu                                           # optional, terminal 3: keep the Mac awake while sharing
+```
+
+Open the printed address in any browser, or enter it in the Flutter app's Settings. Answers still
+stream word by word through the tunnel (tested). Stop sharing with Ctrl+C in terminal 2.
+
+- **Anyone with the link can use the chatbot and read the office documents**; the server has no
+  login. Share the link only with people you trust, and stop the tunnel when you are done.
+- The address changes every time the tunnel starts. For a fixed address (such as
+  `chat.yourcompany.com`) use a named tunnel: it needs a free Cloudflare account and a domain on
+  Cloudflare (`cloudflared tunnel login`, `cloudflared tunnel create`, `cloudflared tunnel route dns`),
+  and can add a login screen with Cloudflare Access.
+- Everything still runs on this Mac: it must stay on, with Ollama and the server running. Answers
+  are only as fast as the Mac, and when several people ask at once, everyone waits longer.
+
 ## Architecture
 
 ```
